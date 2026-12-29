@@ -41,14 +41,25 @@ Open http://localhost:3000. If the page loads, HomeStall can run it.
 ## Install it
 Push the repo to a public git host. In HomeStall, tap **Add app** and paste the link. An app in a subfolder works too: paste the link to that folder, such as `https://github.com/you/repo/tree/main/my-app`.
 
-When you push a change, open **Manage** on the app, then **Check for update**.
+When you push a change, open the app's **Settings**, then tap **Check for update**.
 
 ## Five rules
 1. **Listen on all addresses** (`0.0.0.0`), not `localhost`, on the port in `homestall.json`. HomeStall also passes it as `PORT`.
-2. **Save files only in your `data` folder.** Everything else is lost on an update.
+2. **Save files only in your data folder.** Read its path from the `DATA_DIR` variable. Everything else is lost on an update. See [Where files go](#where-files-go).
 3. **Do not count on the internet.** It is blocked by default, for your server and your web pages. Put fonts, scripts and models inside the app. Downloads while the Dockerfile builds are fine.
 4. **Use relative links**, such as `/api/notes`. Never write an address or port into your pages.
 5. **Expect to be stopped at any time.** Your app sleeps when unused. Write files completely, then rename them into place.
+
+## Where files go
+The person running HomeStall chooses one data folder. Every app has its own namespace in it, named after the app:
+
+```
+<data folder>/<app-name>/<person or shared>/files
+```
+
+- HomeStall connects your `data` path to that folder and sets `DATA_DIR` to it. You never see the real location, and you cannot reach another app's folder.
+- **Every app must follow this:** no files anywhere else, and no fixed paths of your own.
+- `<app-name>` comes from `name` in `homestall.json`: "Shared Notes" becomes `shared-notes`. Do not change it later.
 
 ## homestall.json
 
@@ -114,4 +125,4 @@ If your app has a web manifest, load it with sign-in, or the browser cannot read
 | Missing fonts, icons or scripts | The page loads them from the internet. Put them in the app |
 | Files gone after an update | The folder is not listed under `data` |
 
-**Manage, Show log** shows what your app printed.
+**Settings, Show log** shows what your app printed.

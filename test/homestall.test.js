@@ -1,6 +1,7 @@
 // Runs a whole HomeStall in Docker on its own ports (4800-4809) and removes it afterwards. Needs Docker 28 or newer.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
@@ -13,7 +14,8 @@ const d = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignor
 const call = (method, url, { body, cookie, headers = {} } = {}) => new Promise((ok, bad) => { const r = http.request(url, { method, headers: { ...(url.startsWith(U) && { 'x-homestall': '1' }), ...(cookie && { cookie }), ...(body && { 'content-length': Buffer.byteLength(JSON.stringify(body)) }), ...headers } }, x => { let t = ''; x.on('data', c => { t += c; }); x.on('end', () => { let j; try { j = JSON.parse(t); } catch { /* text */ } ok({ status: x.statusCode, headers: x.headers, text: t, json: j, cookie: x.headers['set-cookie']?.map(c => c.split(';')[0]).join('; ') }); }); }); r.on('error', bad); r.end(body && JSON.stringify(body)); });
 const clean = () => { for (const [ls, rm] of [[['ps', '-aq', '--filter', `name=^${P}`], ['rm', '-f']], [['volume', 'ls', '-q', '--filter', `name=^${P}-`], ['volume', 'rm']], [['network', 'ls', '-q', '--filter', `name=^${P}-`], ['network', 'rm']], [['images', '--format', '{{.Repository}}:{{.Tag}}', '--filter', `reference=${P}/*`], ['rmi']]]) { const x = d(...ls).split('\n').filter(Boolean); if (x.length) try { d(...rm, ...new Set(x)); } catch { /* gone */ } } };
 let admin, spy, outside;
-const run = () => d('run', '-d', '--name', P, '-p', `127.0.0.1:${BASE}-${BASE + 9}:${BASE}-${BASE + 9}`, '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', `${P}-hub:/data`, '-v', `${ROOT}/test/fixtures/escape:/app/apps/escape:ro`, '-e', `HOMESTALL_PREFIX=${P}`, '-e', `HOMESTALL_PORT=${BASE}`, '-e', 'HOMESTALL_SUBNET=10.214', '-e', 'HOMESTALL_MINUTE_MS=3000', '-e', `HOMESTALL_SETUP_CODE=${CODE}`, '-e', 'HOMESTALL_IP=192.168.77.5', `${P}/hub:1`);
+const FOLDER = `/tmp/${P}-files`, wipe = () => { fs.mkdirSync(FOLDER, { recursive: true }); d('run', '--rm', '-v', `${FOLDER}:/f`, `${P}/hub:1`, 'sh', '-c', 'find /f -mindepth 1 -delete'); fs.rmSync(FOLDER, { recursive: true, force: true }); }, OLD = `${FOLDER}/one`, NEW = `${FOLDER}/two words`;
+const run = folder => d('run', '-d', ...(folder ? ['-e', `HOMESTALL_FILES=${OLD}`] : []), '--name', P, '-p', `127.0.0.1:${BASE}-${BASE + 9}:${BASE}-${BASE + 9}`, '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', `${P}-hub:/data`, '-v', `${ROOT}/test/fixtures/escape:/app/apps/escape:ro`, '-e', `HOMESTALL_PREFIX=${P}`, '-e', `HOMESTALL_PORT=${BASE}`, '-e', 'HOMESTALL_SUBNET=10.214', '-e', 'HOMESTALL_MINUTE_MS=3000', '-e', `HOMESTALL_SETUP_CODE=${CODE}`, '-e', 'HOMESTALL_IP=192.168.77.5', `${P}/hub:1`);
 const ready = async () => { for (let i = 0; i < 100; i++) { try { return await call('GET', `${U}/api/state`); } catch { await sleep(150); } } throw new Error(d('logs', P)); };
 const install = async (source, cookie = admin) => { const r = await call('POST', `${U}/api/inspect`, { body: { source }, cookie }); assert.equal(r.status, 200, r.text); const { json: { job } } = await call('POST', `${U}/api/install`, { body: { ticket: r.json.ticket }, cookie }); return finish(job); };
 const finish = async job => { for (;;) { const { json: j } = await call('GET', `${U}/api/jobs/${job}`, { cookie: admin }); if (j.state === 'done') return j.app; if (j.state === 'failed') throw new Error(j.error); await sleep(300); } };
@@ -23,8 +25,8 @@ const invite = async (name, apps) => { const token = (await call('POST', `${U}/a
 const people = async () => (await call('GET', `${U}/api/people`, { cookie: admin })).json;
 const at = port => `http://127.0.0.1:${port}`;
 
-before(async () => { clean(); d('build', '-q', '-t', `${P}/hub:1`, ROOT); outside = http.createServer((q, r) => r.end('host service')); await new Promise(ok => outside.listen(22222, '0.0.0.0', ok)); run(); await ready(); });
-after(() => { outside.close(); clean(); });
+before(async () => { clean(); d('build', '-q', '-t', `${P}/hub:1`, ROOT); wipe(); outside = http.createServer((q, r) => r.end('host service')); await new Promise(ok => outside.listen(22222, '0.0.0.0', ok)); run(); await ready(); });
+after(() => { outside.close(); try { d('rm', '-f', ...d('ps', '-aq', '--filter', `name=^${P}`).split('\n')); } catch { /* none */ } wipe(); clean(); });
 
 test('setup needs the code from the installer, once', async () => {
   const body = who('Owner');
@@ -145,11 +147,23 @@ test('manage: stop, restart, update one or all; a new permission is never accept
   // A version that does not work is not kept
   edit(`const c=JSON.parse(fs.readFileSync('${notesFile}'));delete c.internet;fs.writeFileSync('${notesFile}',JSON.stringify(c));fs.writeFileSync('/app/apps/shared-notes/server.js','process.exit(3)')`); const x = (await post('update', { id: notes })).json.apps[0]; await assert.rejects(finish(x.job)); const back = await find(notes); assert.equal(back.version, now.version); assert.equal(back.job.state, 'failed'); assert.equal((await call('GET', at(back.port), { cookie: admin })).status, 200);
 });
-test('everything is still there after HomeStall itself is replaced', async () => {
-  d('rm', '-f', P); run(); await ready(); const r = await call('GET', `${spy.url}/read`, { cookie: admin }); assert.equal(r.text, '?kept');
+test('files move into the data folder, one folder per app, and stay there when HomeStall is replaced', async () => {
+  const kid = (await call('POST', `${U}/api/login`, { body: { email: 'kid@example.com', password: PW } })).cookie, read = c => call('GET', `${spy.url}/read`, { cookie: c }).then(r => r.text);
+  const post = (folder, cookie = admin) => call('POST', `${U}/api/storage`, { body: { folder }, cookie }), info = async () => (await call('GET', `${U}/api/storage`, { cookie: admin })).json, ls = p => fs.readdirSync(p).sort();
+  // The folder's disk is not there: apps must not start with empty files
+  d('rm', '-f', P); fs.mkdirSync(OLD, { recursive: true }); run(true); await ready(); assert.match((await info()).error, /cannot be found/); assert.equal((await call('GET', `${spy.url}/read`, { cookie: admin })).status, 502);
+  fs.writeFileSync(`${OLD}/.homestall`, ''); assert.equal(await read(admin), '?kept'); assert.equal(await read(kid), '?kid'); await call('GET', `${U}/api/overview`, { cookie: admin });
+  assert.deepEqual(ls(OLD), ['.homestall', spy.id, 'shared-notes']); const who = ls(`${OLD}/${spy.id}`); assert.ok(who.some(x => x.startsWith('owner-test-')) && who.some(x => x.startsWith('kid-test-')), who.join()); assert.ok(d('volume', 'ls', '-q', '--filter', `name=${P}-data-${spy.id}`), 'the old copy was deleted');
+  // Moving to another folder from the dashboard
+  assert.equal((await post(NEW, kid)).status, 403); for (const p of ['x', '/', '/etc/x', '/a/../b', '/a,b', OLD, `${OLD}/in`, FOLDER]) assert.equal((await post(p)).status, 400, p);
+  const moved = async p => { const r = await post(p); assert.equal(r.status, 200, r.text); for (;;) { const m = (await call('GET', `${U}/api/state`, { cookie: admin })).json.moving; if (m.state !== 'working') return m; await sleep(150); } };
+  fs.mkdirSync(`${FOLDER}/full`); fs.writeFileSync(`${FOLDER}/full/mine.txt`, 'mine'); assert.match((await moved(`${FOLDER}/full`)).error, /already has files/); assert.deepEqual(ls(`${FOLDER}/full`), ['mine.txt']); assert.match((await moved(`${FOLDER}/no/where`)).error, /does not exist/); assert.equal(await read(admin), '?kept');
+  assert.deepEqual([(await moved(NEW)).state, (await info()).folder], ['done', NEW]); assert.equal(await read(admin), '?kept'); assert.equal(await read(kid), '?kid'); assert.deepEqual(ls(NEW), ['.homestall', spy.id, 'shared-notes']); assert.deepEqual(ls(`${OLD}/${spy.id}`), who);
+  await call('GET', `${spy.url}/write?new`, { cookie: admin }); d('rm', '-f', P); run(true); await ready(); assert.equal(await read(admin), '?new'); await call('GET', `${spy.url}/write?kept`, { cookie: admin });
+  const o = (await call('GET', `${U}/api/overview`, { cookie: admin })).json.find(a => a.id === spy.id); assert.ok(o.spaces.every(x => x.bytes > 0));
 });
 test('removing an app keeps files, with their owners, unless asked', async () => {
-  const vol = () => d('volume', 'ls', '-q', '--filter', `name=${P}-data-${spy.id}_`); await call('POST', `${U}/api/apps/${spy.id}/remove`, { cookie: admin }); assert.ok(vol()); const gone = await call('GET', spy.url, { cookie: admin }).catch(e => e); assert.ok(gone instanceof Error, `${gone.status} ${gone.text}`);
+  const vol = () => (fs.existsSync(`${NEW}/${spy.id}`) ? 'folder' : '') + d('volume', 'ls', '-q', '--filter', `name=${P}-data-${spy.id}_`) + d('volume', 'ls', '-q', '--filter', `name=${P}-files-${spy.id}_`); await call('POST', `${U}/api/apps/${spy.id}/remove`, { cookie: admin }); assert.ok(vol()); const gone = await call('GET', spy.url, { cookie: admin }).catch(e => e); assert.ok(gone instanceof Error, `${gone.status} ${gone.text}`);
   await install('included:escape'); assert.equal((await call('GET', `${spy.url}/read`, { cookie: admin })).text, '?kept');
   const kid = (await call('POST', `${U}/api/login`, { body: { email: 'kid@example.com', password: PW } })).cookie; assert.equal((await call('GET', spy.url, { cookie: kid })).status, 403); await call('POST', `${U}/api/people/${(await people()).find(p => p.name === 'Kid Test').id}/apps`, { body: { apps: [spy.id] }, cookie: admin }); assert.equal((await call('GET', `${spy.url}/read`, { cookie: kid })).text, '?kid');
   await call('POST', `${U}/api/apps/${spy.id}/remove`, { cookie: admin, body: { deleteData: true } }); assert.equal(vol(), '');

@@ -6,6 +6,7 @@
 # Options (after "sh -s --" in the first form):
 #   --check  only check that this computer is ready
 #   --yes    do not ask before installing Docker
+#   --data DIR  keep the files of all apps in DIR (each app in DIR/app-name). Change it later under Admin, Storage
 set -eu
 WEB=https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.sh
 
@@ -20,12 +21,15 @@ PORT=${HOMESTALL_PORT:-4700}
 PORTS=${HOMESTALL_PORTS:-20}
 CHECK=no
 YES=no
-for a in "$@"; do
-  case $a in
+DIR=${HOMESTALL_FILES:-}
+while [ $# -gt 0 ]; do
+  case $1 in
     --check) CHECK=yes ;;
     --yes) YES=yes ;;
-    *) echo "Unknown option: $a"; exit 2 ;;
+    --data) [ $# -gt 1 ] || { echo "--data needs a folder"; exit 2; }; DIR=$2; shift ;;
+    *) echo "Unknown option: $1"; exit 2 ;;
   esac
+  shift
 done
 
 # again SETTING OPTION: the command to run this installer again
@@ -116,12 +120,14 @@ fi
 [ -n "$IP" ] || say "No home network found. HomeStall will only open on this computer until you run this again."
 
 OLD=no
+WAS=
 if $DOCKER container inspect homestall >/dev/null 2>&1; then
   OLD=yes
   # Keep the ports chosen last time: phones have them saved
   before() { $DOCKER container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' homestall | sed -n "s/^$1=//p"; }
   [ -n "${HOMESTALL_PORT:-}" ] || PORT=$(before HOMESTALL_PORT)
   [ -n "${HOMESTALL_PORTS:-}" ] || PORTS=$(before HOMESTALL_PORTS)
+  WAS=$($DOCKER run --rm --volumes-from homestall homestall:latest cat /data/folder 2>/dev/null || true)
 fi
 LAST=$((PORT + PORTS - 1))
 if [ $OLD = no ] && command -v curl >/dev/null 2>&1; then
@@ -134,22 +140,39 @@ if [ "$CHECK" = yes ]; then
   exit 0
 fi
 
-# 4. Build first, so a failed build never touches a working HomeStall
+# 4. The data folder. On Mac it stays in Docker's own storage unless you choose a folder
+if [ -n "$WAS" ]; then
+  [ -z "$DIR" ] || [ "$DIR" = "$WAS" ] || stop "HomeStall already keeps files in $WAS. To move them, open HomeStall as an admin: Admin, Storage."
+  DIR=$WAS
+else
+  [ -n "$DIR" ] || [ "$OS" = Darwin ] || DIR=$HOME/HomeStall
+  if [ -n "$DIR" ]; then
+    case $DIR in *,* | *:* | *'"'*) stop "The data folder may not have a comma, colon or quote in its name: $DIR" ;; esac
+    [ -d "$DIR" ] || { mkdir -p "$DIR" && chmod 700 "$DIR"; } || stop "Could not create $DIR"
+    DIR=$(cd "$DIR" && pwd -P)
+    [ -e "$DIR/.homestall" ] || [ -z "$(ls -A "$DIR")" ] || stop "$DIR already has other files in it. Choose a new or empty folder with --data."
+  fi
+fi
+
+# 5. Build first, so a failed build never touches a working HomeStall
 say "Preparing HomeStall..."
 $DOCKER build -q -t homestall:latest "$FROM" >/dev/null || stop "HomeStall could not be built. See the message above."
 CODE=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | dd bs=1 count=32 2>/dev/null)
+[ -z "$DIR" ] || [ -n "$WAS" ] || [ -e "$DIR/.homestall" ] || echo "HomeStall keeps the files of your apps here. Keep this file." >"$DIR/.homestall"
 [ $OLD = yes ] && $DOCKER rm -f homestall >/dev/null
-$DOCKER run -d --name homestall --hostname homestall --restart unless-stopped --log-opt max-size=5m \
+[ -n "$DIR" ] && set -- -e "HOMESTALL_FILES=$DIR"
+$DOCKER run -d "$@" --name homestall --hostname homestall --restart unless-stopped --log-opt max-size=5m \
   -p "0.0.0.0:$PORT-$LAST:$PORT-$LAST" \
   -v /var/run/docker.sock:/var/run/docker.sock -v homestall-hub:/data \
   -e "HOMESTALL_CONTAINER=homestall" -e "HOMESTALL_PORT=$PORT" -e "HOMESTALL_PORTS=$PORTS" \
   -e "HOMESTALL_IP=$IP" -e "HOMESTALL_SETUP_CODE=$CODE" homestall:latest >/dev/null \
   || stop "HomeStall could not start. If the message above says a port is in use, try: $(again HOMESTALL_PORT=4800)"
 
-# 5. Make sure it really answers
+# 6. Make sure it really answers
 i=0
 until LINK=$($DOCKER logs homestall 2>&1 | grep -o "http://localhost:${PORT}[^ ]*" | tail -n 1) && [ -n "$LINK" ]; do
   i=$((i + 1))
+  if [ $((i % 20)) -eq 0 ] && $DOCKER logs --tail 1 homestall 2>&1 | grep -q '^Moving files'; then say "Moving files to the data folder..."; i=0; fi
   [ $i -gt 60 ] && { $DOCKER logs --tail 15 homestall; stop "HomeStall did not start. The messages above say why."; }
   sleep 1
 done
@@ -158,6 +181,7 @@ say "HomeStall is running. Open this on this computer:"
 say ""
 say "  $LINK"
 say ""
+[ -n "$DIR" ] && say "Files of your apps: $DIR"
 [ -n "$IP" ] && say "On your phones, scan the code under \"Use on phone\" in HomeStall."
 if [ -t 1 ]; then
   if [ "$OS" = Darwin ]; then open "$LINK" || true; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true; fi

@@ -5,7 +5,7 @@ import * as A from './lib/apps.js';
 import * as auth from './lib/auth.js';
 import * as certs from './lib/certs.js';
 import { all, fail, get, meta, note, setMeta } from './lib/db.js';
-import { boxLog, checkEngine } from './lib/docker.js';
+import { FILES, boxLog, checkEngine, folderInfo } from './lib/docker.js';
 import { listen, openGate, recheck } from './lib/gate.js';
 
 const PUBLIC = path.join(import.meta.dirname, 'public'), TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.crt': 'application/x-x509-ca-cert' };
@@ -19,7 +19,7 @@ if (certs.isHome(process.env.HOMESTALL_IP || '')) setMeta('ip', process.env.HOME
 const leaf = certs.start([meta('ip') || '']), tlsOptions = { ...leaf, SNICallback: certs.pick };
 
 const body = req => new Promise((ok, bad) => { let n = 0; const b = []; req.on('data', d => { n += d.length; if (n > 1e5) { bad(fail(413, 'Too much data')); req.destroy(); } else b.push(d); }); req.on('end', () => { try { ok(b.length ? JSON.parse(Buffer.concat(b)) : {}); } catch { bad(fail(400, 'Bad request')); } }); req.on('error', bad); });
-const view = (a, user) => ({ id: a.id, port: a.port, name: a.config.name, description: a.config.description, icon: !!A.iconFile(a.id), files: a.config.data.length ? a.files : 'none', ...A.health(a, user), ...(user.admin && { version: a.version, source: a.source, config: a.config, all: A.together(a), job: A.jobFor(a.id), canGoBack: !!a.previous, everyone: !!a.everyone, update: A.newer.has(a.id) }) });
+const view = (a, user) => ({ id: a.id, port: a.port, name: a.config.name, description: a.config.description, icon: !!A.iconFile(a.id), files: a.config.data.length ? a.files : 'none', ...A.health(a, user), ...(user.admin && { version: a.version, source: a.source, config: a.config, folder: FILES && a.config.data.length ? `${FILES}/${a.id}` : undefined, all: A.together(a), job: A.jobFor(a.id), canGoBack: !!a.previous, everyone: !!a.everyone, update: A.newer.has(a.id) }) });
 const signedIn = u => u || (() => { throw fail(401, 'Please sign in'); })(), admin = u => signedIn(u).admin ? u : (() => { throw fail(403, 'Only an admin can do this'); })();
 const mine = (u, id) => { const a = A.app(id); if (!a || !auth.mayOpen(signedIn(u), id)) throw fail(404, 'That app does not exist'); return a; };
 const control = (u, id) => { const a = mine(u, id); if (a.files !== 'private' && !u.admin) throw fail(403, 'Everyone uses this app together, so only an admin can do this'); return a; };
@@ -27,7 +27,7 @@ const control = (u, id) => { const a = mine(u, id); if (a.files !== 'private' &&
 // Who may call what: open = anyone, user = signed in, admin = admins only.
 // "METHOD /path": [who, handler({ user, params, data, req, res })]
 const routes = {
-  'GET /api/state': ['open', ({ user }) => ({ setup: auth.needsSetup(), signup: auth.signupOpen(), user, ip: meta('ip') || null, port: A.BASE, apps: user ? A.apps().filter(a => auth.mayOpen(user, a.id)).map(a => view(a, user)) : [] })],
+  'GET /api/state': ['open', ({ user }) => ({ setup: auth.needsSetup(), signup: auth.signupOpen(), user, ip: meta('ip') || null, ...(user?.admin && { folder: FILES || undefined, moving: A.moving() || undefined }), port: A.BASE, apps: user ? A.apps().filter(a => auth.mayOpen(user, a.id)).map(a => view(a, user)) : [] })],
   'POST /api/setup': ['open', async ({ data, req, res }) => { const id = await auth.setup(data); res.setHeader('set-cookie', auth.startSession(id, req)); note(auth.person(id).name, 'set up HomeStall'); }],
   'POST /api/signup': ['open', async ({ data, req, res }) => { const id = await auth.signUp(data, req.socket.remoteAddress); res.setHeader('set-cookie', auth.startSession(id, req)); note(auth.person(id).name, 'created an account'); }],
   'POST /api/login': ['open', async ({ data, req, res }) => { res.setHeader('set-cookie', auth.startSession(await auth.login(data, req.socket.remoteAddress), req)); }],
@@ -57,8 +57,10 @@ const routes = {
   'GET /api/people': ['admin', () => auth.people()],
   'POST /api/people/:id/apps': ['admin', ({ user, params, data }) => { const p = auth.person(params.id); auth.setGrants(p.id, data.apps); note(user.name, `changed which apps ${p.name} may open`); }],
   'POST /api/people/:id/role': ['admin', ({ user, params, data }) => { const p = auth.setRole(params.id, data.role); note(user.name, `made ${p.name} ${data.role === 'admin' ? 'an admin' : 'a user'}`); }],
-  'DELETE /api/people/:id': ['admin', async ({ user, params, data }) => { const p = auth.mayRemove(params.id, user.id); auth.lockOut(p.id); recheck(); await A.leave(p.id, p.name, data.deleteFiles === true); auth.removePerson(p.id); note(user.name, `removed ${p.name}${data.deleteFiles === true ? ' and deleted their files' : ''}`); }],
+  'DELETE /api/people/:id': ['admin', async ({ user, params, data }) => { const p = auth.mayRemove(params.id, user.id); A.still(); auth.lockOut(p.id); recheck(); await A.leave(p.id, p.name, data.deleteFiles === true); auth.removePerson(p.id); note(user.name, `removed ${p.name}${data.deleteFiles === true ? ' and deleted their files' : ''}`); }],
   'GET /api/overview': ['admin', () => A.overview()],
+  'GET /api/storage': ['admin', async () => ({ folder: FILES || null, ...(FILES && await folderInfo().catch(e => ({ error: e.message }))) })],
+  'POST /api/storage': ['admin', ({ user, data }) => { A.moveFolder(data.folder, user); }],
   'GET /api/activity': ['admin', () => all('SELECT * FROM activity ORDER BY at DESC LIMIT 100')],
   'POST /api/spaces/:id/delete': ['admin', async ({ user, params }) => { const s = await A.deleteFormer(params.id); note(user.name, `deleted files left by ${s.former}`); }],
   'POST /api/kept/:id/delete': ['admin', async ({ user, params }) => { note(user.name, `deleted the kept files of ${await A.deleteKept(params.id)}`); }],

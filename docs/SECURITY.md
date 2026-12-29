@@ -16,10 +16,10 @@
 
 ## Where things are stored
 - **People, roles, shares, devices and who owns which files:** a SQLite database in the Docker volume `homestall-hub`.
-- **Files:** one Docker volume per person and app, named `homestall-data-...`.
+- **Files:** in the data folder, `~/HomeStall` on Linux unless you chose another, one folder per app and person. On Windows and Mac, one Docker volume each.
 
 ## What to be careful about
-- **Anyone on your network can create an account,** guests included. It opens nothing until an app is shared with them or with everyone. You can switch this off under **People**.
+- **Anyone on your network can create an account,** guests included. It opens nothing until an app is shared with them or with everyone. You can switch this off under **Admin, People**.
 - **Email addresses are not verified,** because HomeStall sends no email. Check who someone is before sharing private things or making them an admin.
 - **Files are not encrypted on the disk.** HomeStall keeps people out of each other's files, but whoever controls the computer can read everything on it, or reset a password and sign in as that person.
 - **Allowing internet access** gives an app the internet and your home network, including HomeStall's own sign-in and sign-up pages. It could then send your files out.

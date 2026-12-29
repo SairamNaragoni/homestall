@@ -59,7 +59,8 @@ See [docs/BUILD-AN-APP.md](docs/BUILD-AN-APP.md).
 |---|---|
 | Own sign-up, sign-in by email, invites, admin and user roles, device list | Done |
 | Private files per person, copies and putting them back | Done |
-| Manage page: status, start, stop, restart, update all, uninstall, storage, activity | Done |
+| Admin dashboard: apps, people, storage, activity | Done |
+| Data folder of your choice, moved from the dashboard | Done on Linux |
 | Install from git, update, go back, remove | Done |
 | Sleep and wake | Done. Carousel Creator wakes in about 0.25 seconds; the hub uses about 26 MB, not counting Docker and its port helpers |
 | Internet blocking, server and pages | Done, tested with a hostile app |
