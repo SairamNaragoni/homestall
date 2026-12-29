@@ -1,6 +1,6 @@
 {
   "name": "Shared Notes",
-  "description": "A list the whole house can add to. Also the example for app builders",
+  "description": "Notes and shopping lists the whole house can edit together",
   "port": 3000,
   "data": "/data",
   "files": "shared"

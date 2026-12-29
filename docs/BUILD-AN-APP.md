@@ -8,12 +8,12 @@ An app is a **public git repo** with two files:
 Use any language. If it serves a web page, it works.
 
 ## Start from the example
-[`apps/shared-notes`](../apps/shared-notes) is a complete app in three small files. Copy that folder, or start from these.
+These three small files are a complete app: a list the whole house can add to. For a bigger example, with live editing, see [`apps/shared-notes`](../apps/shared-notes).
 
 **homestall.json**
 ```json
 {
-  "name": "Shared Notes",
+  "name": "House List",
   "description": "A list the whole house can add to",
   "port": 3000,
   "data": "/data",
@@ -29,6 +29,33 @@ COPY server.js .
 RUN mkdir /data && chown node:node /data
 USER node
 CMD ["node", "server.js"]
+```
+
+**server.js**
+```js
+const http = require('node:http'), fs = require('node:fs');
+const FILE = `${process.env.DATA_DIR || '/data'}/list.json`;
+const read = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return []; } };
+const safe = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+http.createServer((req, res) => {
+  const user = decodeURIComponent(req.headers['x-homestall-user'] || 'Someone'); // already signed in
+  if (req.method === 'POST') {
+    let body = '';
+    req.on('data', d => { body += d; if (body.length > 10000) req.destroy(); });
+    req.on('end', () => {
+      const text = (new URLSearchParams(body).get('text') || '').trim();
+      if (text) { fs.writeFileSync(`${FILE}.new`, JSON.stringify([...read(), { text, user }])); fs.renameSync(`${FILE}.new`, FILE); }
+      res.writeHead(303, { location: '/' }).end();
+    });
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>House List</title>
+<script type="module" src="/.homestall/account.js"></script><homestall-account></homestall-account>
+<h1>House List</h1><form method="post"><input name="text" aria-label="New item" required><button>Add</button></form>
+<ul>${read().map(n => `<li>${safe(n.text)} (${safe(n.user)})</li>`).join('')}</ul>`);
+}).listen(process.env.PORT);
 ```
 
 ## Try it on your computer

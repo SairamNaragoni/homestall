@@ -49,7 +49,7 @@ Windows and Mac keep files in Docker's own storage for now.
 
 - **[Carousel Creator](https://github.com/SairamNaragoni/homestall-carousel-creator):** Instagram carousels from your photos
 - **PDF Tools:** merge, split and reorder PDFs, using [BentoPDF](https://github.com/alam00000/bentopdf)
-- **Shared Notes:** a small example for app builders
+- **Shared Notes:** notes and checklists everyone can edit at the same time
 
 ## Common tasks
 
