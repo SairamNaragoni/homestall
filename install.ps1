@@ -1,8 +1,10 @@
 # Installs or updates HomeStall on Windows 10 and 11. Safe to run again: your apps, people and files are kept.
-# Start it by double-clicking "Install HomeStall.cmd".
+#   powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.ps1 | iex"
+# or, from a copy of the repo, double-click "Install HomeStall.cmd".
 param([switch]$Check)
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+# Run from a copy of the repo, build that copy. Run from the web, Docker fetches the repo itself.
+if ($PSScriptRoot) { Set-Location $PSScriptRoot; $From = '.' } else { $From = 'https://github.com/SairamNaragoni/homestall.git#main' }
 $Port = if ($env:HOMESTALL_PORT) { [int]$env:HOMESTALL_PORT } else { 4700 }
 $Ports = if ($env:HOMESTALL_PORTS) { [int]$env:HOMESTALL_PORTS } else { 20 }
 
@@ -21,7 +23,7 @@ function Test-Docker { return [bool](Get-Command docker -ErrorAction SilentlyCon
 Update-Path
 Write-Host 'Checking Docker...'
 if (-not (Test-Docker)) {
-  if ($Check) { Stop-Here 'Not ready: Docker is missing or not running. Double-click "Install HomeStall.cmd" to set it up.' }
+  if ($Check) { Stop-Here 'Not ready: Docker is missing or not running. Run this again without -Check to set it up.' }
   if (-not (Get-Command rdctl -ErrorAction SilentlyContinue)) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Stop-Here "HomeStall needs Rancher Desktop, which is free and open source.`nDownload it from https://rancherdesktop.io, open it once, choose `"dockerd (moby)`", then run this again." }
     $answer = Read-Host 'HomeStall needs Rancher Desktop (free, open source) to run apps. Install it now? [y/N]'
@@ -31,7 +33,7 @@ if (-not (Test-Docker)) {
       Write-Host 'Turning on the Windows Subsystem for Linux. Windows will ask for permission.'
       Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait
       & wsl.exe --status *> $null
-      if ($LASTEXITCODE -ne 0) { Stop-Here 'Please restart the computer, then double-click "Install HomeStall.cmd" again.' }
+      if ($LASTEXITCODE -ne 0) { Stop-Here 'Please restart the computer, then run this installer again.' }
     }
     & winget install --exact --id SUSE.RancherDesktop --source winget
     Update-Path
@@ -71,7 +73,7 @@ if ($Check) { Write-Host 'This computer is ready for HomeStall.'; exit 0 }
 
 # 4. Build first, so a failed build never touches a working HomeStall
 Write-Host 'Preparing HomeStall...'
-if (-not (Invoke-Docker build -q -t homestall:latest .)) { Stop-Here "HomeStall could not be built:`n$($Out | Select-Object -Last 12 | Out-String)" }
+if (-not (Invoke-Docker build -q -t homestall:latest $From)) { Stop-Here "HomeStall could not be built:`n$($Out | Select-Object -Last 12 | Out-String)" }
 $Code = [guid]::NewGuid().ToString('N')
 if ($Installed) { $null = Invoke-Docker rm -f homestall }
 $Started = Invoke-Docker run -d --name homestall --hostname homestall --restart unless-stopped --log-opt max-size=5m -p "0.0.0.0:${Port}-${Last}:${Port}-${Last}" -v /var/run/docker.sock:/var/run/docker.sock -v homestall-hub:/data -e HOMESTALL_CONTAINER=homestall -e "HOMESTALL_PORT=$Port" -e "HOMESTALL_PORTS=$Ports" -e "HOMESTALL_IP=$Ip" -e "HOMESTALL_SETUP_CODE=$Code" homestall:latest

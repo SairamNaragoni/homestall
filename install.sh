@@ -1,10 +1,21 @@
 #!/bin/sh
 # Installs or updates HomeStall on Linux and Mac. Safe to run again: your apps, people and files are kept.
+#   curl -fsSL https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.sh | sh
+# or, from a copy of the repo:
 #   ./install.sh          install or update
-#   ./install.sh --check  only check that this computer is ready
-#   ./install.sh --yes    do not ask before installing Docker
+# Options (after "sh -s --" in the first form):
+#   --check  only check that this computer is ready
+#   --yes    do not ask before installing Docker
 set -eu
-cd "$(dirname "$0")"
+WEB=https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.sh
+
+# Everything is in main(), called on the last line, so a download that breaks off halfway does nothing
+main() {
+# Run from a copy of the repo, build that copy. Run from the web, Docker fetches the repo itself.
+case $0 in
+  *install.sh) cd "$(dirname "$0")"; FROM=. ;;
+  *) FROM=https://github.com/SairamNaragoni/homestall.git#main ;;
+esac
 PORT=${HOMESTALL_PORT:-4700}
 PORTS=${HOMESTALL_PORTS:-20}
 CHECK=no
@@ -17,13 +28,19 @@ for a in "$@"; do
   esac
 done
 
+# again SETTING OPTION: the command to run this installer again
+again() {
+  if [ "$FROM" = . ]; then echo "${1:+$1 }./install.sh${2:+ $2}"; else echo "curl -fsSL $WEB | ${1:+$1 }sh${2:+ -s -- $2}"; fi
+}
 say() { printf '%s\n' "$*"; }
 stop() { printf '\n%s\n' "$*" >&2; exit 1; }
 ask() {
   [ "$YES" = yes ] && return 0
-  [ -t 0 ] || stop "$1 Run ./install.sh --yes to agree."
+  # Ask the person at the keyboard: when run from the web, standard input is this script
+  (: </dev/tty) 2>/dev/null || stop "$1
+To agree, run: $(again "" --yes)"
   printf '%s [y/N] ' "$1"
-  read -r answer
+  read -r answer </dev/tty
   case $answer in y | Y | yes | YES) return 0 ;; *) return 1 ;; esac
 }
 
@@ -56,7 +73,7 @@ wait_docker() {
 # 1. Docker
 say "Checking Docker..."
 if ! find_docker; then
-  [ "$CHECK" = yes ] && stop "Not ready: Docker is missing or not running. Run ./install.sh to set it up."
+  [ "$CHECK" = yes ] && stop "Not ready: Docker is missing or not running. To set it up, run: $(again)"
   case $OS in
     Linux)
       ask "HomeStall needs Docker, which is free and open source. Install it from get.docker.com now?" || stop "Nothing was changed."
@@ -110,7 +127,7 @@ LAST=$((PORT + PORTS - 1))
 if [ $OLD = no ] && command -v curl >/dev/null 2>&1; then
   code=0
   curl -s -o /dev/null -m 2 "http://127.0.0.1:$PORT/" || code=$?
-  [ $code -eq 7 ] || stop "Port $PORT is already used by another program. Try: HOMESTALL_PORT=4800 ./install.sh"
+  [ $code -eq 7 ] || stop "Port $PORT is already used by another program. Try: $(again HOMESTALL_PORT=4800)"
 fi
 if [ "$CHECK" = yes ]; then
   say "This computer is ready for HomeStall."
@@ -119,7 +136,7 @@ fi
 
 # 4. Build first, so a failed build never touches a working HomeStall
 say "Preparing HomeStall..."
-$DOCKER build -q -t homestall:latest . >/dev/null || stop "HomeStall could not be built. See the message above."
+$DOCKER build -q -t homestall:latest "$FROM" >/dev/null || stop "HomeStall could not be built. See the message above."
 CODE=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | dd bs=1 count=32 2>/dev/null)
 [ $OLD = yes ] && $DOCKER rm -f homestall >/dev/null
 $DOCKER run -d --name homestall --hostname homestall --restart unless-stopped --log-opt max-size=5m \
@@ -127,7 +144,7 @@ $DOCKER run -d --name homestall --hostname homestall --restart unless-stopped --
   -v /var/run/docker.sock:/var/run/docker.sock -v homestall-hub:/data \
   -e "HOMESTALL_CONTAINER=homestall" -e "HOMESTALL_PORT=$PORT" -e "HOMESTALL_PORTS=$PORTS" \
   -e "HOMESTALL_IP=$IP" -e "HOMESTALL_SETUP_CODE=$CODE" homestall:latest >/dev/null \
-  || stop "HomeStall could not start. If the message above says a port is in use, try: HOMESTALL_PORT=4800 ./install.sh"
+  || stop "HomeStall could not start. If the message above says a port is in use, try: $(again HOMESTALL_PORT=4800)"
 
 # 5. Make sure it really answers
 i=0
@@ -145,3 +162,6 @@ say ""
 if [ -t 1 ]; then
   if [ "$OS" = Darwin ]; then open "$LINK" || true; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true; fi
 fi
+}
+
+main "$@"

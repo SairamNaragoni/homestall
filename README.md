@@ -10,19 +10,23 @@ Your own app store at home. Paste a git link, tap the app, and use it from any p
 
 ## Install
 
-Get the files onto the computer that will run HomeStall: [download the ZIP](https://github.com/SairamNaragoni/homestall/archive/refs/heads/main.zip) and unpack it, or run `git clone https://github.com/SairamNaragoni/homestall`. Then, in that folder:
+Run one line on the computer that will run HomeStall. You do not need to clone anything.
 
-| Computer | What to do |
-|---|---|
-| **Windows** | Double-click `Install HomeStall.cmd` |
-| **Mac** | Double-click `Install HomeStall.command` |
-| **Linux** | Run `./install.sh` |
+**Linux and Mac**, in a terminal:
+
+    curl -fsSL https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.sh | sh
+
+**Windows 10 and 11**, in PowerShell:
+
+    powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/SairamNaragoni/homestall/main/install.ps1 | iex"
 
 The installer checks for Docker 28 or newer and offers to install what is missing (Docker Engine on Linux, Rancher Desktop on Windows and Mac; both are open source). Then it starts HomeStall and shows a link. Open the link and create your account.
 
-Windows and Mac may warn that the file comes from an unknown developer, because it is not signed. A first install on Windows may need one restart.
+If you use the downloaded files, Windows and Mac may warn that the file comes from an unknown developer, because it is not signed. A first install on Windows may need one restart.
 
-Only want to know if a computer is ready? Run `./install.sh --check`.
+Only want to know if a Linux or Mac computer is ready? Add `-s -- --check` to the end of the line.
+
+**Prefer to read the code first?** [Download the ZIP](https://github.com/SairamNaragoni/homestall/archive/refs/heads/main.zip) and unpack it, or run `git clone https://github.com/SairamNaragoni/homestall`. In that folder, double-click `Install HomeStall.cmd` on Windows or `Install HomeStall.command` on Mac, or run `./install.sh` on Linux.
 
 ## Use it on your phone
 
@@ -79,10 +83,10 @@ On **Manage** you can also **Download a copy** of your files and **Put a copy ba
 See [docs/BUILD-AN-APP.md](docs/BUILD-AN-APP.md).
 
 ## Good to know
-- **Update HomeStall:** get the new files and run the installer again. Apps, people and files are kept.
+- **Update HomeStall:** run the same install line again. If you cloned the repo, run `git pull` first, then the installer. Apps, people and files are kept.
 - **Forgot your password:** on the computer, run `docker exec homestall node server.js new-password YOUR-EMAIL`. It prints a new one.
 - **Address changed:** if the computer gets a new address, run the installer again and scan a new code. Most routers can reserve a fixed address.
-- **More apps:** there is room for 19. For 39, run `HOMESTALL_PORTS=40 ./install.sh`. Each extra place uses about 5 MB of memory.
+- **More apps:** there is room for 19. For 39, end the install line with `| HOMESTALL_PORTS=40 sh`, or run `HOMESTALL_PORTS=40 ./install.sh` in a clone. Each extra place uses about 5 MB of memory.
 - **Backups:** there is no automatic backup yet. Use **Download a copy** on each app's **Manage** page, and keep it on another disk.
 - **Updates:** once a day HomeStall asks the git host of each app whether there is a newer version. It never installs one by itself.
 - **How safe is it?** See [docs/SECURITY.md](docs/SECURITY.md).
