@@ -1,0 +1,166 @@
+import { GENDERS, passwordChecks } from '/rules.js';
+const root = document.getElementById('app'), h = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) if (v == null || v === false) continue; else if (k.startsWith('on')) e[k] = v; else if (k in e && k !== 'list' && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+  e.append(...kids.flat(9).filter(x => x != null && x !== false)); return e;
+};
+async function api(method, url, data) {
+  let r; try { r = await fetch(url, { method, headers: { 'x-homestall': '1', 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(data || {}) }); } catch { throw new Error('HomeStall cannot be reached. Is the computer on, and are you on the home Wi-Fi?'); }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status }); return j;
+}
+let toastT; const toast = t => { const e = document.getElementById('toast'); e.textContent = t; clearTimeout(toastT); toastT = setTimeout(() => { e.textContent = ''; }, 4000); };
+const show = (...k) => { root.replaceChildren(...k.flat().filter(Boolean)); scrollTo(0, 0); };
+const go = to => { if (location.hash === to) route(); else location.hash = to; };
+const act = (label, fn, cls = '') => h('button', { type: 'button', class: cls, onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (x) { toast(x.message); } finally { b.disabled = false; } } }, label);
+const top = (title, ...right) => h('header', {}, h('button', { type: 'button', class: 'icon', 'aria-label': 'Back', onclick: () => go('#/') }, '←'), h('h1', {}, title), right);
+const pic = (a, cls = '') => h('span', { class: `pic ${cls}`, 'aria-hidden': 'true' }, a.icon ? h('img', { src: `/api/icon/${a.id}?v=${a.version}`, alt: '' }) : a.name[0].toUpperCase());
+const appUrl = port => `${location.protocol}//${location.hostname}:${port}/`;
+const field = (label, props) => h('label', {}, label, h('input', props));
+function form(fields, button, submit) {
+  const err = h('p', { class: 'error', role: 'alert' }), b = h('button', { class: 'main' }, button);
+  return h('form', { onsubmit: async e => { e.preventDefault(); err.textContent = ''; b.disabled = true; try { await submit(Object.fromEntries(new FormData(e.target))); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } } }, fields, err, b);
+}
+const today = () => new Date().toLocaleDateString('en-CA');
+const about = (p = {}) => [h('div', { class: 'two' }, field('First name', { name: 'first', autocomplete: 'given-name', required: true, maxlength: '40', value: p.first }), field('Last name', { name: 'last', autocomplete: 'family-name', required: true, maxlength: '40', value: p.last })),
+  field('Email address', { name: 'email', type: 'email', autocomplete: 'username', autocapitalize: 'off', required: true, maxlength: '200', value: p.email }),
+  h('div', { class: 'two' }, field('Date of birth', { name: 'born', type: 'date', autocomplete: 'bday', required: true, min: `${new Date().getFullYear() - 120}-01-01`, max: today(), value: p.born }), h('label', {}, 'Gender', h('select', { name: 'gender', required: true }, h('option', { value: '' }, 'Choose'), Object.entries(GENDERS).map(([v, t]) => h('option', { value: v, selected: v === p.gender }, t)))))];
+function passwords(known, label = 'Password') { // known: details that are not in the same form
+  const list = h('ul', { class: 'checks', 'aria-label': 'Password rules' }), one = field(label, { name: 'password', type: 'password', autocomplete: 'new-password', required: true, maxlength: '128' }), two = field('Confirm password', { name: 'confirm', type: 'password', autocomplete: 'new-password', required: true, maxlength: '128' }), a = one.querySelector('input'), b = two.querySelector('input');
+  const paint = () => { const all = passwordChecks(a.value, known || Object.fromEntries(new FormData(a.form))); list.replaceChildren(...all.map(([t, ok]) => h('li', { class: ok ? 'ok' : '' }, h('span', { 'aria-hidden': 'true' }, ok ? '✓' : '○'), t, h('span', { class: 'hide' }, ok ? ' (done)' : ' (needed)')))); a.setCustomValidity(all.every(([, ok]) => ok) ? '' : 'Please follow the password rules below'); b.setCustomValidity(b.value === a.value ? '' : 'The two passwords are not the same'); };
+  setTimeout(() => { if (a.form) { a.form.addEventListener('input', paint); paint(); } }); return [one, list, two];
+}
+const newAccount = () => [...about(), ...passwords(), h('p', { class: 'small soft' }, 'Admins see your name and email address. Your date of birth and gender are shown only to you, and apps receive only your name.')];
+const card = (title, text, body) => show(h('div', { class: 'narrow' }, h('h1', {}, title), h('p', { class: 'soft' }, text), body));
+let S = {}, turn = 0;
+// A page that loads slowly must not appear after you have moved on
+const LEFT = Symbol('left'), load = async p => { const mine = turn, r = await p; if (mine !== turn) throw LEFT; return r; };
+
+// ---------- getting in ----------
+const setup = code => card('Welcome to HomeStall', 'Create your account. You will be the admin: you add apps and invite people.', form(newAccount(), 'Create account', async d => { await api('POST', '/api/setup', { ...d, code }); go('#/'); }));
+async function enter(port) { if (/^\d+$/.test(port || '')) { const s = await api('GET', '/api/state'); if (s.apps.some(a => a.port === Number(port))) return location.assign(appUrl(port)); } go('#/'); }
+const login = port => card(port ? 'Sign in with HomeStall' : 'Sign in', port ? 'You go straight to the app afterwards.' : 'Use your HomeStall account.', [form([field('Email address', { name: 'email', autocomplete: 'username', autocapitalize: 'off', inputmode: 'email', required: true }), field('Password', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })], 'Sign in', async d => { await api('POST', '/api/login', d); await enter(port); }),
+  S.signup ? h('p', { class: 'swap' }, 'New here? ', h('a', { href: `#/signup/${port || ''}` }, 'Create an account')) : h('p', { class: 'soft small swap' }, 'No account? Ask an admin for an invite.'), h('p', { class: 'soft small' }, 'Older account without an email address? Enter your name instead. Forgot your password? Ask an admin.')]);
+const signup = port => S.signup ? card('Create your account', 'You can use it on all your devices at home.', [form(newAccount(), 'Create account', async d => { await api('POST', '/api/signup', d); await enter(port); }), h('p', { class: 'swap' }, 'Already have an account? ', h('a', { href: `#/login/${port || ''}` }, 'Sign in'))]) : login(port);
+async function join(token) {
+  let kind; try { kind = (await api('POST', '/api/link', { token })).kind; } catch (e) { return card('This link does not work', e.message, h('a', { class: 'btn', href: '#/' }, 'Go to sign in')); }
+  if (kind === 'device') return card('Sign in on this device?', 'This link signs you in without typing a password.', act('Sign in here', async () => { await api('POST', '/api/join', { token }); go('#/'); }, 'main'));
+  card('You are invited', 'Create your account for this home.', form(newAccount(), 'Join', async d => { await api('POST', '/api/join', { ...d, token }); go('#/'); }));
+}
+
+// ---------- home ----------
+const WORDS = { awake: 'Running', starting: 'Starting', updating: 'Updating', asleep: 'Asleep', broken: 'Broken' };
+const pill = st => h('span', { class: `pill ${st}` }, WORDS[st]);
+const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'just now' : m < 60 ? `${m} minutes ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+const size = b => b == null ? '' : b < 1e6 ? `${Math.ceil(b / 1e3)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(1)} MB` : `${(b / 1e9).toFixed(2)} GB`;
+const tab = a => ({ href: appUrl(a.port), target: '_blank', rel: 'noopener' });
+const nav = here => h('header', {}, h('a', { class: 'brand', href: '#/' }, h('img', { src: '/icon.png', alt: '' }), 'HomeStall'), h('a', { class: 'btn phone', href: '#/phone', 'aria-current': here === 'phone' ? 'page' : null }, 'Use on phone'), h('nav', {}, [['', 'Apps'], ...(S.user.admin ? [['people', 'People'], ['health', 'Health']] : []), ['me', S.user.name]].map(([p, t]) => h('a', { href: `#/${p}`, 'aria-current': p === here ? 'page' : null }, t))));
+function home() {
+  const sum = h('p', { class: 'soft', role: 'status' }), cards = new Map();
+  const paint = () => { const n = k => S.apps.filter(a => k.includes(a.state)).length; sum.textContent = [[n(['awake', 'starting', 'updating']), 'running'], [n(['asleep']), 'asleep'], [n(['broken']), 'broken']].filter(([c]) => c).map(x => x.join(' ')).join(', '); for (const a of S.apps) cards.get(a.id)?.replaceChildren(pill(a.state), a.update ? h('span', { class: 'pill new' }, 'Update') : ''); };
+  show(nav(''), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'Your apps'), sum), S.user.admin && h('a', { class: 'btn main', href: '#/add' }, 'Add app')),
+    S.user.noEmail && h('div', { class: 'card row' }, h('div', { class: 'grow' }, h('b', {}, 'Finish your account'), h('div', { class: 'soft small' }, 'Add your email address and details. You then sign in with your email.')), h('a', { class: 'btn main', href: '#/me' }, 'Add details')),
+    !S.apps.length && h('div', { class: 'card empty' }, h('h2', {}, 'No apps yet'), h('p', { class: 'soft' }, S.user.admin ? 'Add one from the included apps, or paste a git link.' : 'An admin has not shared any apps with you yet.')),
+    h('div', { class: 'grid' }, S.apps.map(a => { const st = h('div', { class: 'pills' }); cards.set(a.id, st); return h('div', { class: 'app card' }, h('a', { class: 'open', ...tab(a) }, pic(a), h('span', { class: 'grow' }, h('b', {}, a.name), h('span', { class: 'soft small' }, a.description || ''))), h('div', { class: 'foot' }, st, h('a', { class: 'more', href: `#/app/${a.id}`, 'aria-label': `Manage ${a.name}` }, 'Manage'))); })));
+  paint(); const mine = turn;
+  (async () => { while (mine === turn) { await new Promise(r => setTimeout(r, 4000)); if (mine !== turn) return; if (document.hidden) continue; try { const s = await api('GET', '/api/state'); if (mine !== turn) return; const same = s.user && s.apps.map(a => a.id).join() === S.apps.map(a => a.id).join(); S = s; if (!same) return route(); paint(); } catch { sum.textContent = 'HomeStall cannot be reached right now.'; } } })();
+}
+
+// ---------- you ----------
+function qrCard(l, text) { return h('div', { class: 'card' }, Object.assign(h('div', { class: 'qr', role: 'img', 'aria-label': 'QR code' }), { innerHTML: l.qr }), h('p', {}, text), h('p', { class: 'small soft', style: 'overflow-wrap:anywhere' }, l.url)); }
+const box = (title, ...k) => h('div', { class: 'card' }, h('h2', {}, title), ...k);
+async function phone() {
+  const safe = location.protocol === 'https:', code = h('div'), fresh = async () => qrCard(await api('POST', '/api/device', { origin: location.origin }), 'It signs in as you, once, within 5 minutes. Show it only to your own devices.');
+  code.append(await load(fresh()));
+  show(nav('phone'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'Use HomeStall on your phone'), h('p', { class: 'soft' }, 'Scan the code with the phone camera, on your home Wi-Fi.')), act('New code', async () => code.replaceChildren(await fresh()))), code,
+    box('Put it on the home screen', h('p', {}, h('b', {}, 'iPhone: '), 'in Safari, tap Share, then Add to Home Screen.'), h('p', {}, h('b', {}, 'Android: '), 'in Chrome, tap the ⋮ menu, then Add to Home screen.')),
+    box('Secure connection', safe ? h('p', {}, 'You are using the secure (https) address.') : [h('p', {}, 'Some phone features, such as saving many photos at once, only work on the secure address. It also stops others on your Wi-Fi from reading along.'), h('ol', {}, h('li', {}, h('a', { href: '/homestall.crt' }, 'Download the home certificate')), h('li', {}, h('b', {}, 'iPhone: '), 'Settings, Profile Downloaded, Install. Then General, About, Certificate Trust Settings, and turn it on.'), h('li', {}, h('b', {}, 'Android: '), 'Settings, search for “CA certificate”, and choose the file.'), h('li', {}, h('a', { href: `https://${location.host}/` }, 'Open the secure address')))]));
+}
+async function me() {
+  const [devices, mine] = await load(Promise.all([api('GET', '/api/devices'), api('GET', '/api/profile')]));
+  show(nav('me'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, S.user.name), h('p', { class: 'soft' }, S.user.admin ? 'Admin' : 'User')), act('Sign out', async () => { await api('POST', '/api/logout'); go('#/'); })),
+    box('Your details', form([...about(mine), mine.email && field('Current password (only to change your email address)', { name: 'old', type: 'password', autocomplete: 'current-password' })].filter(Boolean), 'Save', async d => { await api('POST', '/api/profile', d); toast('Saved'); await route(); })),
+    box('Signed in on', devices.map(d => h('div', { class: 'line' }, h('div', { class: 'grow' }, h('b', {}, d.device), h('div', { class: 'soft small' }, d.here ? 'This device' : `Last used ${ago(d.seen)}`)), !d.here && act('Sign out', async () => { await api('DELETE', `/api/devices/${d.id}`); toast('That device was signed out'); route(); })))),
+    box('Change password', form([field('Current password', { name: 'old', type: 'password', autocomplete: 'current-password', required: true }), ...passwords(mine, 'New password')], 'Change', async d => { await api('POST', '/api/password', d); toast('Password changed. Other devices were signed out.'); go('#/'); })));
+}
+
+// ---------- adding and updating ----------
+const FILES = { private: 'Each person has their own private files', shared: 'Everyone uses the same files together', none: 'Does not keep any files' };
+function choose(name, value) { return h('div', { class: 'choice' }, ['private', 'shared'].map(v => h('label', { class: 'check' }, h('input', { type: 'radio', name, value: v, checked: v === value }), FILES[v]))); }
+function asks(c, before) {
+  const net = i => i === true ? ['Can use the internet and other devices in your home. ', h('b', { class: 'warn' }, 'It could send your files out.')] : Array.isArray(i) ? ['Its pages may contact only: ', h('b', {}, i.join(', '))] : 'No internet access. Your files stay here.';
+  const changed = before && JSON.stringify(before.internet) !== JSON.stringify(c.internet);
+  return h('ul', { class: 'asks' }, h('li', {}, net(c.internet), changed && h('b', { class: 'warn' }, ' (this is new)')), h('li', {}, c.data.length ? 'Keeps files in its own folder. It cannot see your other files or other apps.' : 'Does not keep any files.'), h('li', {}, c.keepAwake ? 'Stays on all the time.' : `Sleeps after ${c.sleepAfterMinutes} minutes without use.`));
+}
+function add() {
+  const list = h('div', { class: 'stack' }); const look = async source => review(await api('POST', '/api/inspect', { source }));
+  show(top('Add app'), h('div', { class: 'card' }, form(field('Paste a git link', { name: 'source', placeholder: 'https://github.com/someone/app', required: true, autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false' }), 'Continue', d => look(d.source))), h('h2', {}, 'Included apps'), list);
+  api('GET', '/api/included').then(x => list.replaceChildren(...x.map(a => h('div', { class: 'card row' }, pic(a, 'small'), h('div', { class: 'grow' }, h('b', {}, a.name), h('div', { class: 'soft small' }, a.description || '')), S.apps.some(i => i.source === a.source) ? h('span', { class: 'soft small' }, 'Installed') : act('Get', () => look(a.source)))))).catch(e => toast(e.message));
+}
+function review(r) {
+  const c = r.config, update = !!r.before, guess = r.missing && !update && h('div', { class: 'card' }, h('p', {}, 'This repo has no homestall.json, so please check these guesses. The app’s own instructions usually list them.'), field('Name', { name: 'name', value: c.name, maxlength: '40', required: true }), field('Port the app listens on', { name: 'port', value: String(c.port), inputmode: 'numeric', required: true }), field('Folders where it keeps files (comma between them)', { name: 'data', value: c.data.join(', '), placeholder: '/app/data' }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'internet' }), 'Allow internet access (it could send your files out)'));
+  const files = !update && (c.data.length || guess) && h('div', { class: 'card' }, h('h2', {}, 'Whose files?'), choose('files', c.files === 'shared' && !guess ? 'shared' : 'private'));
+  show(top(update ? `Update ${c.name}` : c.name), c.description && h('p', {}, c.description), h('p', { class: 'soft small' }, `From ${r.from}, version ${r.version}`), !guess && h('div', { class: 'card' }, h('h2', {}, 'This app'), asks(c, r.before)),
+    form([guess, files, h('p', { class: 'small soft' }, 'Only install apps from people you trust. HomeStall keeps apps apart, but no wall is perfect.')].filter(Boolean), update ? 'Update' : 'Install', async d => { const answers = guess ? { name: d.name, port: Number(d.port), data: d.data.split(',').map(s => s.trim()).filter(Boolean), internet: d.internet === 'on', files: d.files } : { files: d.files }; progress((await api('POST', '/api/install', { ticket: r.ticket, answers })).job, c.name); }));
+}
+async function progress(id, name) {
+  const mine = ++turn, step = h('p', { role: 'status' }), log = h('pre'), end = h('div', { class: 'acts' }); show(top(name), h('div', { class: 'card' }, step, h('details', {}, h('summary', {}, 'Details'), log), end));
+  while (mine === turn) {
+    let j; try { j = await api('GET', `/api/jobs/${id}`); } catch (e) { step.textContent = e.message; if (e.status) return; await new Promise(r => setTimeout(r, 2000)); continue; }
+    step.textContent = j.state === 'working' ? `${j.step}…` : j.state === 'done' ? 'Ready to use.' : 'This did not work. Nothing was changed.'; log.textContent = j.log.join('\n');
+    if (j.state === 'failed') { step.className = 'error'; end.replaceChildren(h('pre', { class: 'error' }, j.error), h('a', { class: 'btn', href: '#/' }, 'Back to apps')); return; }
+    if (j.state === 'done') { S = await api('GET', '/api/state'); const a = S.apps.find(x => x.id === j.app); end.replaceChildren(h('a', { class: 'btn main', ...tab(a) }, `Open ${a.name}`), h('a', { class: 'btn', href: '#/people' }, 'Share it'), h('a', { class: 'btn', href: '#/' }, 'Back to apps')); return; }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+// ---------- one app ----------
+function appPage(id) {
+  const a = S.apps.find(x => x.id === id); if (!a) return go('#/'); const admin = S.user.admin, c = a.config, spot = h('div'), own = a.files === 'private', may = own || admin, run = (m, p, t) => async () => { try { await api('POST', `/api/apps/${id}/${p}`); toast(t); } finally { if (location.hash === `#/app/${id}`) await route(); } };
+  const set = (k, label, on) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: async e => { const t = e.target; t.disabled = true; try { await api('POST', `/api/apps/${id}/settings`, { [k]: t.checked }); toast('Saved'); } catch (x) { t.checked = !t.checked; toast(x.message); } finally { t.disabled = false; } } }), label);
+  const pickFile = h('input', { type: 'file', accept: '.gz,.tgz,application/gzip', hidden: true, onchange: () => { const f = pickFile.files[0]; if (!f) return; ask(`Replace ${own ? 'your' : 'everyone’s'} files in ${a.name} with “${f.name}”?`, 'What is there now will be replaced. Download a copy first if you may need it.', 'Replace', async () => { const r = await fetch(`/api/apps/${id}/restore`, { method: 'POST', headers: { 'x-homestall': '1' }, body: f }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'That did not work'); spot.replaceChildren(); toast('Your files are back'); }); pickFile.value = ''; } });
+  const ask = (title, text, yes, fn, extra) => { spot.replaceChildren(h('div', { class: 'card ask' }, h('h2', {}, title), h('p', {}, text), extra, h('div', { class: 'acts' }, act(yes, fn, 'bad'), act('Cancel', async () => spot.replaceChildren())))); spot.scrollIntoView({ block: 'center' }); };
+  show(top(a.name), h('div', { class: 'card' }, h('div', { class: 'row' }, pic(a, 'small'), h('div', { class: 'grow' }, h('div', { class: 'pills' }, pill(a.state)), h('div', { class: 'soft small' }, a.state === 'asleep' ? 'It starts by itself when you open it.' : a.description || '')), h('a', { class: 'btn main', ...tab(a) }, 'Open')),
+      a.error && h('pre', { class: 'error' }, a.error),
+      h('div', { class: 'acts' }, a.state === 'asleep' && act('Start', run('POST', 'start', 'Running')), may && ['awake', 'broken'].includes(a.state) && act('Restart', run('POST', 'restart', 'Restarted')), may && a.state === 'awake' && act('Stop', run('POST', 'sleep', 'Stopped. It starts again when someone opens it.')), may && act('Show log', async () => { const { log } = await api('GET', `/api/apps/${id}/log`); spot.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Log'), h('pre', {}, log || 'The log is empty.'))); }))), spot,
+    a.files !== 'none' && box(own ? 'Your files' : 'Shared files', h('p', {}, own ? 'Only your sign-in can open these files here. Admins cannot open them through HomeStall.' : 'Everyone with this app sees and changes the same files.'), may && h('div', { class: 'acts' }, h('a', { class: 'btn', href: `/api/apps/${id}/copy` }, 'Download a copy'), act('Put a copy back', async () => pickFile.click()), pickFile), may && h('p', { class: 'small soft', style: 'margin:10px 0 0' }, 'The app stops for a moment while the copy is made.')),
+    admin && box('Settings', set('everyone', 'Everyone with an account may open it', a.everyone), set('internet', 'Allow full internet access (it could send files out)', c.internet === true), set('keepAwake', 'Keep it on all the time', c.keepAwake), Array.isArray(c.internet) && h('p', { class: 'small soft' }, `Its pages may contact: ${c.internet.join(', ')}`),
+      a.files !== 'none' && h('div', { class: 'line' }, h('div', { class: 'grow' }, h('b', {}, 'Whose files'), h('div', { class: 'soft small' }, FILES[a.files])), act('Change', async () => ask(own ? 'Share one set of files with everyone?' : 'Give each person their own files?', own ? 'Your files in this app become visible to everyone who may open it.' : 'The files there now become yours alone. Everyone else starts empty.', 'Change', async () => { await api('POST', `/api/apps/${id}/settings`, { files: own ? 'shared' : 'private' }); toast('Changed'); await route(); })))),
+    admin && box('Version', h('p', { class: 'soft small' }, `${a.version}, from ${a.source}`), h('div', { class: 'acts' }, act(a.update ? 'See the update' : 'Check for update', async () => { const r = await api('POST', `/api/apps/${id}/check`); if (r.current) toast('You have the latest version'); else review(r); }, a.update ? 'main' : ''), a.canGoBack && act('Go back to the last version', run('POST', 'back', 'Went back. Files were not changed.')))),
+    admin && act('Remove app', async () => { const wipe = h('input', { type: 'checkbox' }); ask(`Remove ${a.name}?`, a.files === 'none' ? 'It keeps no files.' : 'Files are kept, and come back if you install it again.', 'Remove', async () => { await api('POST', `/api/apps/${id}/remove`, { deleteData: wipe.checked }); toast('Removed'); go('#/'); }, a.files !== 'none' && h('label', { class: 'check' }, wipe, 'Also delete everyone’s files in it. This cannot be undone')); }, 'bad'));
+}
+
+// ---------- people ----------
+async function people() {
+  const list = await load(api('GET', '/api/people')), spot = h('div'), boxes = on => S.apps.map(a => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: a.id, checked: a.everyone || on(a.id), disabled: a.everyone }), a.name, a.everyone && h('span', { class: 'soft small' }, 'open to everyone'))), read = e => [...e.querySelectorAll('input:checked:not(:disabled)')].map(i => i.value), pick = h('div', {}, boxes(() => false));
+  show(nav('people'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'People'), h('p', { class: 'soft' }, 'Admins manage apps and people. Users open the apps you share with them.'))),
+    list.map(p => { const b = h('div', {}, boxes(x => p.apps.includes(x))), admin = p.role === 'admin', self = p.id === S.user.id, sure = h('div');
+      const role = async to => { await api('POST', `/api/people/${p.id}/role`, { role: to }); toast('Saved'); route(); };
+      const ask = (text, yes, fn, extra) => sure.replaceChildren(h('div', { class: 'ask' }, h('p', {}, text), extra, h('div', { class: 'acts' }, act(yes, fn, 'bad'), act('Cancel', async () => sure.replaceChildren()))));
+      return h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, p.name, self && ' (you)'), h('div', { class: 'soft small' }, [p.email, `last here ${ago(p.seen)}`].filter(Boolean).join(', '))), h('span', { class: `pill ${admin ? 'admin' : 'user'}` }, admin ? 'Admin' : 'User')),
+        admin ? h('p', { class: 'soft small', style: 'margin:8px 0 0' }, 'Can open every app.') : [h('p', { style: 'margin:12px 0 0' }, 'May open:'), b],
+        h('div', { class: 'acts' }, !admin && act('Save', async () => { await api('POST', `/api/people/${p.id}/apps`, { apps: read(b) }); toast('Saved'); }, 'main'), admin ? act('Make user', async () => ask(`${self ? 'You' : p.name} will no longer manage apps and people, and can only open apps that are shared.`, 'Make user', () => role('user'))) : act('Make admin', async () => ask(`${p.name} will be able to add and remove apps and people, including you.`, 'Make admin', () => role('admin'))),
+          !self && act('Remove', async () => { const wipe = h('input', { type: 'checkbox' }); ask(`Remove ${p.name}? They are signed out everywhere.${p.hasFiles ? ' Their private files are kept closed until you delete them under Health.' : ''}`, 'Remove', async () => { await api('DELETE', `/api/people/${p.id}`, { deleteFiles: wipe.checked }); toast('Removed'); route(); }, p.hasFiles && h('label', { class: 'check' }, wipe, 'Delete their private files now. This cannot be undone')); }, 'bad')), sure); }),
+    box('New accounts', h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.signup, onchange: async e => { const t = e.target; try { await api('POST', '/api/signups', { open: t.checked }); toast('Saved'); } catch (x) { t.checked = !t.checked; toast(x.message); } } }), 'Anyone on the home network can create an account'), h('p', { class: 'soft small' }, 'New people join as users. They can open the apps you share with them, and apps that are open to everyone.')),
+    box('Invite someone', h('p', {}, 'An invite lets you choose the apps before they join. Which apps may they open?'), S.apps.length ? pick : h('p', { class: 'soft' }, 'No apps yet. You can share apps later.'), h('div', { class: 'acts' }, act('Make invite code', async () => spot.replaceChildren(qrCard(await api('POST', '/api/invite', { apps: read(pick), origin: location.origin }), 'They scan this on your home Wi-Fi and create their account. It works once, for 24 hours.')), 'main'))), spot);
+}
+
+// ---------- health ----------
+async function health() {
+  const [o, log] = await load(Promise.all([api('GET', '/api/overview'), api('GET', '/api/activity')])), total = o.flatMap(a => a.spaces).reduce((n, s) => n + (s.bytes || 0), 0);
+  const del = (text, url) => { const b = act('Delete files', async () => { if (b.dataset.sure) { await api('POST', url); toast('Deleted'); route(); } else { b.dataset.sure = '1'; b.textContent = 'Delete for good?'; toast(text); } }, 'bad'); return b; };
+  show(nav('health'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'Health'), h('p', { class: 'soft' }, `App files use ${size(total)}.`)), act('Look for updates', async () => { const r = await api('POST', '/api/updates'); toast(r.apps.length ? `${r.apps.length} ${r.apps.length > 1 ? 'apps have' : 'app has'} an update` : 'Everything is up to date'); })),
+    o.map(a => h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, a.name, a.removed && ' (removed, files kept)'), a.removed && del(`This deletes every file kept from ${a.name}`, `/api/kept/${a.id}/delete`)), !a.spaces.length && h('p', { class: 'soft small', style: 'margin:6px 0 0' }, 'Nobody has opened it yet.'),
+      a.spaces.map(s => h('div', { class: 'line' }, h('div', { class: 'grow' }, s.who, s.former && ' (no longer here)', h('div', { class: 'soft small' }, [s.memory && `${s.memory} memory`, s.bytes != null && `${size(s.bytes)} files`].filter(Boolean).join(', '))), s.former ? !a.removed && del(`This deletes the files ${s.who} left behind`, `/api/spaces/${s.key}/delete`) : !a.removed && pill(s.state))))),
+    box('Activity', !log.length && h('p', { class: 'soft' }, 'Nothing yet.'), log.map(x => h('div', { class: 'line small' }, h('div', { class: 'grow' }, h('b', {}, x.who), ` ${x.what}`), h('span', { class: 'soft' }, ago(x.at))))));
+}
+
+async function route() {
+  turn++; const mine = turn, [, page, arg] = location.hash.split('/');
+  try {
+    const s = await api('GET', '/api/state'); if (mine !== turn) return; S = s; if (page === 'setup' && S.setup) return setup(arg); if (page === 'join') return join(arg);
+    if (S.setup) return card('Almost there', 'Open the setup link that the installer showed on the computer.', h('span')); if (!S.user) return page === 'signup' ? signup(arg) : login(page === 'login' ? arg : null);
+    if (page === 'login' && S.apps.some(a => a.port === Number(arg))) return location.assign(appUrl(arg));
+    await ({ me, phone, app: () => appPage(arg), ...(S.user.admin && { add, people, health }) }[page] || home)();
+  } catch (e) { if (e !== LEFT && mine === turn) card('HomeStall', e.message, act('Try again', route, 'main')); }
+}
+addEventListener('hashchange', route); route();

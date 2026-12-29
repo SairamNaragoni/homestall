@@ -1,0 +1,7 @@
+{
+  "name": "PDF Tools",
+  "description": "Merge, split, reorder and edit PDFs (BentoPDF)",
+  "port": 8080,
+  "image": "ghcr.io/alam00000/bentopdf-simple@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44",
+  "memoryMb": 512
+}
