@@ -48,6 +48,9 @@ Windows and Mac keep files in Docker's own storage for now.
 ## Included apps
 
 - **[Carousel Creator](https://github.com/SairamNaragoni/homestall-carousel-creator):** Instagram carousels from your photos
+- **[Home Drive](https://github.com/SairamNaragoni/homestall-drive):** photos, videos and files, with albums and sharing
+- **[Scan to PDF](https://github.com/SairamNaragoni/homestall-scan):** photograph paper, get a clean searchable PDF
+- **[Split Bills](https://github.com/SairamNaragoni/homestall-split):** who paid, and who owes whom
 - **PDF Tools:** merge, split and reorder PDFs, using [BentoPDF](https://github.com/alam00000/bentopdf)
 - **Shared Notes:** notes and checklists everyone can edit at the same time
 

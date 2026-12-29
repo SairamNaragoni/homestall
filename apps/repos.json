@@ -3,5 +3,20 @@
     "name": "Carousel Creator",
     "description": "Make panoramic Instagram carousels from your photos",
     "repo": "https://github.com/SairamNaragoni/homestall-carousel-creator"
+  },
+  "home-drive": {
+    "name": "Home Drive",
+    "description": "Photos, videos and files, with albums and sharing for the family",
+    "repo": "https://github.com/SairamNaragoni/homestall-drive"
+  },
+  "scan-to-pdf": {
+    "name": "Scan to PDF",
+    "description": "Photograph paper, get a clean searchable PDF",
+    "repo": "https://github.com/SairamNaragoni/homestall-scan"
+  },
+  "split-bills": {
+    "name": "Split Bills",
+    "description": "Who paid, who owes whom, and the fewest payments to settle up",
+    "repo": "https://github.com/SairamNaragoni/homestall-split"
   }
 }

@@ -14,7 +14,8 @@ const go = to => { if (location.hash === to) route(); else location.hash = to; }
 const act = (label, fn, cls = '') => h('button', { type: 'button', class: cls, onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (x) { toast(x.message); } finally { b.disabled = false; } } }, label);
 const top = (title, ...right) => h('header', {}, h('button', { type: 'button', class: 'icon', 'aria-label': 'Back', onclick: () => go('#/') }, '←'), h('h1', {}, title), right);
 const pic = (a, cls = '') => h('span', { class: `pic ${cls}`, 'aria-hidden': 'true' }, a.icon ? h('img', { src: `/api/icon/${a.id}?v=${a.version}`, alt: '' }) : a.name[0].toUpperCase());
-const appUrl = port => `${location.protocol}//${location.hostname}:${port}/`;
+// to: the page inside the app that a link pointed at. It can only ever be a page of that app
+const appUrl = (port, to) => { let p = ''; try { p = decodeURIComponent(to || '').replace(/^\/+/, ''); } catch { /* damaged link */ } return `${location.protocol}//${location.hostname}:${port}/${p}`; };
 const field = (label, props) => h('label', {}, label, h('input', props));
 function form(fields, button, submit) {
   const err = h('p', { class: 'error', role: 'alert' }), b = h('button', { class: 'main' }, button);
@@ -37,10 +38,10 @@ const LEFT = Symbol('left'), load = async p => { const mine = turn, r = await p;
 
 // ---------- getting in ----------
 const setup = code => card('Welcome to HomeStall', 'Create your account. You will be the admin: you add apps and invite people.', form(newAccount(), 'Create account', async d => { await api('POST', '/api/setup', { ...d, code }); go('#/'); }));
-async function enter(port) { if (/^\d+$/.test(port || '')) { const s = await api('GET', '/api/state'); if (s.apps.some(a => a.port === Number(port))) return location.assign(appUrl(port)); } go('#/'); }
-const login = port => card(port ? 'Sign in with HomeStall' : 'Sign in', port ? 'You go straight to the app afterwards.' : 'Use your HomeStall account.', [form([field('Email address', { name: 'email', autocomplete: 'username', autocapitalize: 'off', inputmode: 'email', required: true }), field('Password', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })], 'Sign in', async d => { await api('POST', '/api/login', d); await enter(port); }),
-  S.signup ? h('p', { class: 'swap' }, 'New here? ', h('a', { href: `#/signup/${port || ''}` }, 'Create an account')) : h('p', { class: 'soft small swap' }, 'No account? Ask an admin for an invite.'), h('p', { class: 'soft small' }, 'Older account without an email address? Enter your name instead. Forgot your password? Ask an admin.')]);
-const signup = port => S.signup ? card('Create your account', 'You can use it on all your devices at home.', [form(newAccount(), 'Create account', async d => { await api('POST', '/api/signup', d); await enter(port); }), h('p', { class: 'swap' }, 'Already have an account? ', h('a', { href: `#/login/${port || ''}` }, 'Sign in'))]) : login(port);
+async function enter(port, to) { if (/^\d+$/.test(port || '')) { const s = await api('GET', '/api/state'); if (s.apps.some(a => a.port === Number(port))) return location.assign(appUrl(port, to)); } go('#/'); }
+const login = (port, to) => card(port ? 'Sign in with HomeStall' : 'Sign in', port ? 'You go straight to the app afterwards.' : 'Use your HomeStall account.', [form([field('Email address', { name: 'email', autocomplete: 'username', autocapitalize: 'off', inputmode: 'email', required: true }), field('Password', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })], 'Sign in', async d => { await api('POST', '/api/login', d); await enter(port, to); }),
+  S.signup ? h('p', { class: 'swap' }, 'New here? ', h('a', { href: `#/signup/${port || ''}${to ? `/${to}` : ''}` }, 'Create an account')) : h('p', { class: 'soft small swap' }, 'No account? Ask an admin for an invite.'), h('p', { class: 'soft small' }, 'Older account without an email address? Enter your name instead. Forgot your password? Ask an admin.')]);
+const signup = (port, to) => S.signup ? card('Create your account', 'You can use it on all your devices at home.', [form(newAccount(), 'Create account', async d => { await api('POST', '/api/signup', d); await enter(port, to); }), h('p', { class: 'swap' }, 'Already have an account? ', h('a', { href: `#/login/${port || ''}${to ? `/${to}` : ''}` }, 'Sign in'))]) : login(port, to);
 async function join(token) {
   let kind; try { kind = (await api('POST', '/api/link', { token })).kind; } catch (e) { return card('This link does not work', e.message, h('a', { class: 'btn', href: '#/' }, 'Go to sign in')); }
   if (kind === 'device') return card('Sign in on this device?', 'This link signs you in without typing a password.', act('Sign in here', async () => { await api('POST', '/api/join', { token }); go('#/'); }, 'main'));
@@ -214,11 +215,11 @@ async function activity() {
 }
 
 async function route() {
-  turn++; const mine = turn, [, page, arg] = location.hash.split('/');
+  turn++; const mine = turn, [, page, arg, to] = location.hash.split('/');
   try {
     const s = await api('GET', '/api/state'); if (mine !== turn) return; S = s; if (page === 'setup' && S.setup) return setup(arg); if (page === 'join') return join(arg);
-    if (S.setup) return card('Almost there', 'Open the setup link that the installer showed on the computer.', h('span')); if (!S.user) return page === 'signup' ? signup(arg) : login(page === 'login' ? arg : null);
-    if (page === 'login' && S.apps.some(a => a.port === Number(arg))) return location.assign(appUrl(arg));
+    if (S.setup) return card('Almost there', 'Open the setup link that the installer showed on the computer.', h('span')); if (!S.user) return page === 'signup' ? signup(arg, to) : login(page === 'login' ? arg : null, to);
+    if (page === 'login' && S.apps.some(a => a.port === Number(arg))) return location.assign(appUrl(arg, to));
     await ({ me, phone, app: () => appPage(arg), ...(S.user.admin && { add, admin: () => ({ people, storage, activity }[arg] || manage)(), people, manage }) }[page] || home)();
   } catch (e) { if (e !== LEFT && mine === turn) card('HomeStall', e.message, act('Try again', route, 'main')); }
 }

@@ -127,7 +127,9 @@ Outside HomeStall the button does not appear, so the same page still works on yo
 | `x-homestall-user` | `Sam%20Lee` | The name to show. Decode it with `decodeURIComponent`. People can change it |
 | `x-homestall-role` | `user` | `admin` or `user` |
 
-**In your page,** `fetch('/.homestall/me')` returns `{ id, name, role, home }`, where `home` is the address of HomeStall.
+**In your page,** `fetch('/.homestall/me')` returns `{ id, name, role, home, link }`. `home` is the address of HomeStall. `link` is the address of your app for other devices at home; use it when you make links to share.
+
+Links to a page inside your app, such as `/s/abc`, still open that page after someone signs in.
 
 With `"files": "private"` you do not need any of this to separate people: HomeStall runs one copy of your app per person. Use the id in shared apps.
 
