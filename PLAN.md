@@ -59,7 +59,7 @@ See [docs/BUILD-AN-APP.md](docs/BUILD-AN-APP.md).
 |---|---|
 | Own sign-up, sign-in by email, invites, admin and user roles, device list | Done |
 | Private files per person, copies and putting them back | Done |
-| Health: running, asleep, broken; memory, storage, activity | Done |
+| Manage page: status, start, stop, restart, update all, uninstall, storage, activity | Done |
 | Install from git, update, go back, remove | Done |
 | Sleep and wake | Done. Carousel Creator wakes in about 0.25 seconds; the hub uses about 26 MB, not counting Docker and its port helpers |
 | Internet blocking, server and pages | Done, tested with a hostile app |
@@ -77,7 +77,3 @@ Drive-style storage, Android photo backup, public app list, publishing a ready-m
 - **Untrusted apps:** containers reduce the danger but are not a perfect wall. Updates need approval.
 - **iPhone:** web apps are expected to do less than on Android, for example receiving photos from the share menu. Not checked on a real phone yet.
 - **One machine, one disk:** without a second copy, a disk failure loses everything.
-
-## Open decisions
-- Licence: AGPL-3.0-or-later (decided 2026-12-28).
-- Where to publish the repo, and when.

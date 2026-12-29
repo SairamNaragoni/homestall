@@ -53,7 +53,7 @@ const pill = st => h('span', { class: `pill ${st}` }, WORDS[st]);
 const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'just now' : m < 60 ? `${m} minutes ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
 const size = b => b == null ? '' : b < 1e6 ? `${Math.ceil(b / 1e3)} KB` : b < 1e9 ? `${(b / 1e6).toFixed(1)} MB` : `${(b / 1e9).toFixed(2)} GB`;
 const tab = a => ({ href: appUrl(a.port), target: '_blank', rel: 'noopener' });
-const nav = here => h('header', {}, h('a', { class: 'brand', href: '#/' }, h('img', { src: '/icon.png', alt: '' }), 'HomeStall'), h('a', { class: 'btn phone', href: '#/phone', 'aria-current': here === 'phone' ? 'page' : null }, 'Use on phone'), h('nav', {}, [['', 'Apps'], ...(S.user.admin ? [['people', 'People'], ['health', 'Health']] : []), ['me', S.user.name]].map(([p, t]) => h('a', { href: `#/${p}`, 'aria-current': p === here ? 'page' : null }, t))));
+const nav = here => h('header', {}, h('a', { class: 'brand', href: '#/' }, h('img', { src: '/icon.png', alt: '' }), 'HomeStall'), h('a', { class: 'btn phone', href: '#/phone', 'aria-current': here === 'phone' ? 'page' : null }, 'Use on phone'), h('nav', {}, [['', 'Apps'], ...(S.user.admin ? [['people', 'People'], ['manage', 'Manage']] : []), ['me', S.user.name]].map(([p, t]) => h('a', { href: `#/${p}`, 'aria-current': p === here ? 'page' : null }, t))));
 function home() {
   const sum = h('p', { class: 'soft', role: 'status' }), cards = new Map();
   const paint = () => { const n = k => S.apps.filter(a => k.includes(a.state)).length; sum.textContent = [[n(['awake', 'starting', 'updating']), 'running'], [n(['asleep']), 'asleep'], [n(['broken']), 'broken']].filter(([c]) => c).map(x => x.join(' ')).join(', '); for (const a of S.apps) cards.get(a.id)?.replaceChildren(pill(a.state), a.update ? h('span', { class: 'pill new' }, 'Update') : ''); };
@@ -68,12 +68,22 @@ function home() {
 // ---------- you ----------
 function qrCard(l, text) { return h('div', { class: 'card' }, Object.assign(h('div', { class: 'qr', role: 'img', 'aria-label': 'QR code' }), { innerHTML: l.qr }), h('p', {}, text), h('p', { class: 'small soft', style: 'overflow-wrap:anywhere' }, l.url)); }
 const box = (title, ...k) => h('div', { class: 'card' }, h('h2', {}, title), ...k);
+let installer; // Chrome offers this only on the secure address, when the app can be installed
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if (location.hash === '#/phone') route(); });
 async function phone() {
   const safe = location.protocol === 'https:', code = h('div'), fresh = async () => qrCard(await api('POST', '/api/device', { origin: location.origin }), 'It signs in as you, once, within 5 minutes. Show it only to your own devices.');
   code.append(await load(fresh()));
   show(nav('phone'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'Use HomeStall on your phone'), h('p', { class: 'soft' }, 'Scan the code with the phone camera, on your home Wi-Fi.')), act('New code', async () => code.replaceChildren(await fresh()))), code,
-    box('Put it on the home screen', h('p', {}, h('b', {}, 'iPhone: '), 'in Safari, tap Share, then Add to Home Screen.'), h('p', {}, h('b', {}, 'Android: '), 'in Chrome, tap the ⋮ menu, then Add to Home screen.')),
-    box('Secure connection', safe ? h('p', {}, 'You are using the secure (https) address.') : [h('p', {}, 'Some phone features, such as saving many photos at once, only work on the secure address. It also stops others on your Wi-Fi from reading along.'), h('ol', {}, h('li', {}, h('a', { href: '/homestall.crt' }, 'Download the home certificate')), h('li', {}, h('b', {}, 'iPhone: '), 'Settings, Profile Downloaded, Install. Then General, About, Certificate Trust Settings, and turn it on.'), h('li', {}, h('b', {}, 'Android: '), 'Settings, search for “CA certificate”, and choose the file.'), h('li', {}, h('a', { href: `https://${location.host}/` }, 'Open the secure address')))]));
+    box('Put it on the home screen',
+      h('p', {}, h('b', {}, 'iPhone: '), 'in Safari, tap Share, then Add to Home Screen.'),
+      safe ? h('p', {}, h('b', {}, 'Android: '), installer ? 'tap the button below.' : 'in Chrome, tap the ⋮ menu, then Install app or Add to Home screen. The name depends on your Chrome version.')
+        : h('p', {}, h('b', {}, 'Android: '), 'Chrome only installs from the secure address. Do the steps below on the phone first.'),
+      safe && installer && act('Install HomeStall', async () => { const i = installer; installer = null; await i.prompt(); route(); })),
+    box('Secure connection', safe ? h('p', {}, 'You are using the secure (https) address.') : [h('p', {}, 'Needed once per phone to install HomeStall on Android and to save many photos at once. It also stops others on your Wi-Fi from reading along. Do these steps on the phone:'), h('ol', {},
+      h('li', {}, h('a', { href: '/homestall.crt' }, 'Download the home certificate'), '. If Chrome warns about the file, choose Keep.'),
+      h('li', {}, h('b', {}, 'Android: '), 'open the phone’s Settings, search for “CA certificate”, tap it, choose Install anyway and pick homestall.crt. On Samsung it is under Security and privacy, More security settings, Install from phone storage.'),
+      h('li', {}, h('b', {}, 'iPhone: '), 'Settings, Profile Downloaded, Install. Then General, About, Certificate Trust Settings, and turn it on.'),
+      h('li', {}, h('a', { href: `https://${location.host}/#/phone` }, 'Open the secure address'), ', then install from there.')), h('p', { class: 'small soft' }, 'Android may then say that your network could be monitored. That is its standard message for any certificate you add yourself. This one only works for home addresses.')]));
 }
 async function me() {
   const [devices, mine] = await load(Promise.all([api('GET', '/api/devices'), api('GET', '/api/profile')]));
@@ -102,6 +112,7 @@ function review(r) {
   show(top(update ? `Update ${c.name}` : c.name), c.description && h('p', {}, c.description), h('p', { class: 'soft small' }, `From ${r.from}, version ${r.version}`), !guess && h('div', { class: 'card' }, h('h2', {}, 'This app'), asks(c, r.before)),
     form([guess, files, h('p', { class: 'small soft' }, 'Only install apps from people you trust. HomeStall keeps apps apart, but no wall is perfect.')].filter(Boolean), update ? 'Update' : 'Install', async d => { const answers = guess ? { name: d.name, port: Number(d.port), data: d.data.split(',').map(s => s.trim()).filter(Boolean), internet: d.internet === 'on', files: d.files } : { files: d.files }; progress((await api('POST', '/api/install', { ticket: r.ticket, answers })).job, c.name); }));
 }
+const showUpdate = review;
 async function progress(id, name) {
   const mine = ++turn, step = h('p', { role: 'status' }), log = h('pre'), end = h('div', { class: 'acts' }); show(top(name), h('div', { class: 'card' }, step, h('details', {}, h('summary', {}, 'Details'), log), end));
   while (mine === turn) {
@@ -139,19 +150,46 @@ async function people() {
       return h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, h('b', {}, p.name, self && ' (you)'), h('div', { class: 'soft small' }, [p.email, `last here ${ago(p.seen)}`].filter(Boolean).join(', '))), h('span', { class: `pill ${admin ? 'admin' : 'user'}` }, admin ? 'Admin' : 'User')),
         admin ? h('p', { class: 'soft small', style: 'margin:8px 0 0' }, 'Can open every app.') : [h('p', { style: 'margin:12px 0 0' }, 'May open:'), b],
         h('div', { class: 'acts' }, !admin && act('Save', async () => { await api('POST', `/api/people/${p.id}/apps`, { apps: read(b) }); toast('Saved'); }, 'main'), admin ? act('Make user', async () => ask(`${self ? 'You' : p.name} will no longer manage apps and people, and can only open apps that are shared.`, 'Make user', () => role('user'))) : act('Make admin', async () => ask(`${p.name} will be able to add and remove apps and people, including you.`, 'Make admin', () => role('admin'))),
-          !self && act('Remove', async () => { const wipe = h('input', { type: 'checkbox' }); ask(`Remove ${p.name}? They are signed out everywhere.${p.hasFiles ? ' Their private files are kept closed until you delete them under Health.' : ''}`, 'Remove', async () => { await api('DELETE', `/api/people/${p.id}`, { deleteFiles: wipe.checked }); toast('Removed'); route(); }, p.hasFiles && h('label', { class: 'check' }, wipe, 'Delete their private files now. This cannot be undone')); }, 'bad')), sure); }),
+          !self && act('Remove', async () => { const wipe = h('input', { type: 'checkbox' }); ask(`Remove ${p.name}? They are signed out everywhere.${p.hasFiles ? ' Their private files are kept closed until you delete them under Manage.' : ''}`, 'Remove', async () => { await api('DELETE', `/api/people/${p.id}`, { deleteFiles: wipe.checked }); toast('Removed'); route(); }, p.hasFiles && h('label', { class: 'check' }, wipe, 'Delete their private files now. This cannot be undone')); }, 'bad')), sure); }),
     box('New accounts', h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.signup, onchange: async e => { const t = e.target; try { await api('POST', '/api/signups', { open: t.checked }); toast('Saved'); } catch (x) { t.checked = !t.checked; toast(x.message); } } }), 'Anyone on the home network can create an account'), h('p', { class: 'soft small' }, 'New people join as users. They can open the apps you share with them, and apps that are open to everyone.')),
     box('Invite someone', h('p', {}, 'An invite lets you choose the apps before they join. Which apps may they open?'), S.apps.length ? pick : h('p', { class: 'soft' }, 'No apps yet. You can share apps later.'), h('div', { class: 'acts' }, act('Make invite code', async () => spot.replaceChildren(qrCard(await api('POST', '/api/invite', { apps: read(pick), origin: location.origin }), 'They scan this on your home Wi-Fi and create their account. It works once, for 24 hours.')), 'main'))), spot);
 }
 
-// ---------- health ----------
-async function health() {
-  const [o, log] = await load(Promise.all([api('GET', '/api/overview'), api('GET', '/api/activity')])), total = o.flatMap(a => a.spaces).reduce((n, s) => n + (s.bytes || 0), 0);
+// ---------- manage: every app on one screen ----------
+async function manage() {
+  const [o, log] = await load(Promise.all([api('GET', '/api/overview'), api('GET', '/api/activity')])), mine = turn, rows = new Map(), review = new Set(), one = n => n === 1;
   const del = (text, url) => { const b = act('Delete files', async () => { if (b.dataset.sure) { await api('POST', url); toast('Deleted'); route(); } else { b.dataset.sure = '1'; b.textContent = 'Delete for good?'; toast(text); } }, 'bad'); return b; };
-  show(nav('health'), h('div', { class: 'title' }, h('div', { class: 'grow' }, h('h1', {}, 'Health'), h('p', { class: 'soft' }, `App files use ${size(total)}.`)), act('Look for updates', async () => { const r = await api('POST', '/api/updates'); toast(r.apps.length ? `${r.apps.length} ${r.apps.length > 1 ? 'apps have' : 'app has'} an update` : 'Everything is up to date'); })),
-    o.map(a => h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, a.name, a.removed && ' (removed, files kept)'), a.removed && del(`This deletes every file kept from ${a.name}`, `/api/kept/${a.id}/delete`)), !a.spaces.length && h('p', { class: 'soft small', style: 'margin:6px 0 0' }, 'Nobody has opened it yet.'),
-      a.spaces.map(s => h('div', { class: 'line' }, h('div', { class: 'grow' }, s.who, s.former && ' (no longer here)', h('div', { class: 'soft small' }, [s.memory && `${s.memory} memory`, s.bytes != null && `${size(s.bytes)} files`].filter(Boolean).join(', '))), s.former ? !a.removed && del(`This deletes the files ${s.who} left behind`, `/api/spaces/${s.key}/delete`) : !a.removed && pill(s.state))))),
-    box('Activity', !log.length && h('p', { class: 'soft' }, 'Nothing yet.'), log.map(x => h('div', { class: 'line small' }, h('div', { class: 'grow' }, h('b', {}, x.who), ` ${x.what}`), h('span', { class: 'soft' }, ago(x.at))))));
+  const sum = h('p', { class: 'soft', role: 'status' }), files = a => (o.find(x => x.id === a.id)?.spaces || []), total = o.flatMap(a => a.spaces).reduce((n, s) => n + (s.bytes || 0), 0);
+  const refresh = async () => { const s = await api('GET', '/api/state'); if (mine !== turn) return; const same = s.user?.admin && s.apps.map(a => a.id).join() === S.apps.map(a => a.id).join(); S = s; if (same) paint(); else await route(); };
+  const did = (url, text) => async () => { try { await api('POST', url); toast(text); } finally { await refresh(); } };
+  const done = r => { r.apps.forEach(x => x.review && review.add(x.id)); const n = k => r.apps.filter(x => x[k]).length, say = [n('job') && `${n('job')} ${one(n('job')) ? 'app is' : 'apps are'} updating`, n('review') && `${n('review')} ${one(n('review')) ? 'needs' : 'need'} your OK first`, n('error') && r.apps.find(x => x.error).error, r.failed?.length && `Could not check ${r.failed.join(', ')}`].filter(Boolean); toast(say.join('. ') || (n('busy') ? 'Already updating' : 'Everything is up to date')); };
+  const see = async a => { const r = await api('POST', `/api/apps/${a.id}/check`); if (r.current) { toast('You have the latest version'); await refresh(); } else showUpdate(r); };
+  const all = act('Update all', async () => { try { done(await api('POST', '/api/update')); } finally { await refresh(); } }, 'main');
+  const row = first => {
+    const pills = h('div', { class: 'pills' }), info = h('div', { class: 'soft small' }), acts = h('div', { class: 'acts' }), trouble = h('div'), sure = h('div'); let seen = '';
+    const ask = (a) => { const wipe = h('input', { type: 'checkbox' }); sure.replaceChildren(h('div', { class: 'ask' }, h('p', {}, h('b', {}, `Uninstall ${a.name}?`), ' ', a.files === 'none' ? 'It keeps no files.' : 'Files are kept, and come back if you install it again.'), a.files !== 'none' && h('label', { class: 'check' }, wipe, 'Also delete everyone’s files in it. This cannot be undone'), h('div', { class: 'acts' }, act('Uninstall', async () => { await api('POST', `/api/apps/${a.id}/remove`, { deleteData: wipe.checked }); toast('Uninstalled'); await route(); }, 'bad'), act('Cancel', async () => sure.replaceChildren())))); };
+    const draw = a => {
+      const key = JSON.stringify([a.all, a.job, a.update, a.version, review.has(a.id)]); if (key === seen) return; seen = key;
+      const working = a.job?.state === 'working', st = working ? 'updating' : a.all.state, on = ['awake', 'broken'].includes(st), l = files(a), bytes = l.reduce((n, s) => n + (s.bytes || 0), 0);
+      pills.replaceChildren(pill(st), ...(a.update && !working ? [h('span', { class: 'pill new' }, 'Update')] : []));
+      info.textContent = working ? `${a.job.step}…` : [a.files === 'private' && a.all.copies > 1 && `${a.all.running} of ${a.all.copies} people’s copies running`, a.files !== 'none' && `${size(bytes)} files`, l.filter(s => s.memory).length === 1 && st === 'awake' && `${l.find(s => s.memory).memory} memory`, `version ${a.version.slice(0, 7)}`].filter(Boolean).join(', ');
+      trouble.replaceChildren(...(a.job?.state === 'failed' ? [h('pre', { class: 'error' }, `The update did not work, so the old version is still in use.\n${a.job.error}`)] : []), ...(a.error && st === 'broken' ? [h('pre', { class: 'error' }, a.error)] : []));
+      acts.replaceChildren(...[h('a', { class: 'btn', ...tab(a) }, 'Open'), !on && act('Start', did(`/api/apps/${a.id}/start`, `${a.name} is running`)), on && act('Stop', did(`/api/manage/${a.id}/stop`, `${a.name} is stopped. It starts again when someone opens it.`)), on && act('Restart', did(`/api/manage/${a.id}/restart`, `${a.name} was restarted`)),
+        act(review.has(a.id) ? 'Review update' : a.update ? 'Update' : 'Check for update', async () => { if (review.has(a.id)) return see(a); const r = await api('POST', '/api/update', { id: a.id }); if (r.apps[0].review) return see(a); if (r.apps[0].current) toast('You have the latest version'); else done(r); await refresh(); }, a.update ? 'main' : ''),
+        h('a', { class: 'btn', href: `#/app/${a.id}` }, 'Settings'), act('Uninstall', async () => ask(a), 'bad')].filter(Boolean));
+      if (working || ['starting', 'updating'].includes(st)) acts.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    };
+    rows.set(first.id, draw); return h('div', { class: 'card' }, h('div', { class: 'row' }, pic(first, 'small'), h('div', { class: 'grow' }, h('div', { class: 'head' }, h('b', {}, first.name), pills), info)), acts, trouble, sure);
+  };
+  const paint = () => { const n = k => S.apps.filter(a => k.includes(a.all.state)).length, up = S.apps.filter(a => a.update).length; sum.textContent = `${n(['awake', 'starting', 'updating'])} running, ${n(['asleep'])} asleep, ${n(['broken'])} broken. App files use ${size(total)}.`; all.textContent = up ? `Update all (${up})` : 'Update all'; S.apps.forEach(a => rows.get(a.id)?.(a)); };
+  const left = o.flatMap(a => a.removed ? [h('div', { class: 'line' }, h('div', { class: 'grow' }, a.name, h('div', { class: 'soft small' }, `Uninstalled, ${size(a.spaces.reduce((n, s) => n + (s.bytes || 0), 0))} files kept`)), del(`This deletes every file kept from ${a.name}`, `/api/kept/${a.id}/delete`))] : a.spaces.filter(s => s.former).map(s => h('div', { class: 'line' }, h('div', { class: 'grow' }, `${a.name}: ${s.who}`, h('div', { class: 'soft small' }, `No longer here, ${size(s.bytes || 0)} files kept`)), del(`This deletes the files ${s.who} left behind`, `/api/spaces/${s.key}/delete`))));
+  const used = o.filter(a => !a.removed && a.spaces.some(s => !s.former));
+  show(nav('manage'), h('div', { class: 'title wrap' }, h('div', { class: 'grow' }, h('h1', {}, 'Manage apps'), sum), h('div', { class: 'acts' }, h('a', { class: 'btn', href: '#/add' }, 'Add app'), all)),
+    S.apps.length ? S.apps.map(row) : h('div', { class: 'card empty' }, h('h2', {}, 'No apps yet'), h('p', { class: 'soft' }, 'Add one from the included apps, or paste a git link.')),
+    used.length > 0 && box('Who uses what', used.map(a => a.spaces.filter(s => !s.former).map(s => h('div', { class: 'line' }, h('div', { class: 'grow' }, `${a.name}: ${s.who}`, h('div', { class: 'soft small' }, s.bytes == null ? 'Keeps no files' : `${size(s.bytes)} files`)))))),
+    left.length > 0 && box('Files left behind', left),
+    box('Activity', !log.length && h('p', { class: 'soft' }, 'Nothing yet.'), log.slice(0, 30).map(x => h('div', { class: 'line small' }, h('div', { class: 'grow' }, h('b', {}, x.who), ` ${x.what}`), h('span', { class: 'soft' }, ago(x.at))))));
+  paint(); (async () => { while (mine === turn) { await new Promise(r => setTimeout(r, 2500)); if (mine === turn && !document.hidden) await refresh().catch(() => {}); } })();
 }
 
 async function route() {
@@ -160,7 +198,7 @@ async function route() {
     const s = await api('GET', '/api/state'); if (mine !== turn) return; S = s; if (page === 'setup' && S.setup) return setup(arg); if (page === 'join') return join(arg);
     if (S.setup) return card('Almost there', 'Open the setup link that the installer showed on the computer.', h('span')); if (!S.user) return page === 'signup' ? signup(arg) : login(page === 'login' ? arg : null);
     if (page === 'login' && S.apps.some(a => a.port === Number(arg))) return location.assign(appUrl(arg));
-    await ({ me, phone, app: () => appPage(arg), ...(S.user.admin && { add, people, health }) }[page] || home)();
+    await ({ me, phone, app: () => appPage(arg), ...(S.user.admin && { add, people, manage, health: manage }) }[page] || home)();
   } catch (e) { if (e !== LEFT && mine === turn) card('HomeStall', e.message, act('Try again', route, 'main')); }
 }
 addEventListener('hashchange', route); route();

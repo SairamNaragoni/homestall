@@ -19,7 +19,7 @@ if (certs.isHome(process.env.HOMESTALL_IP || '')) setMeta('ip', process.env.HOME
 const leaf = certs.start([meta('ip') || '']), tlsOptions = { ...leaf, SNICallback: certs.pick };
 
 const body = req => new Promise((ok, bad) => { let n = 0; const b = []; req.on('data', d => { n += d.length; if (n > 1e5) { bad(fail(413, 'Too much data')); req.destroy(); } else b.push(d); }); req.on('end', () => { try { ok(b.length ? JSON.parse(Buffer.concat(b)) : {}); } catch { bad(fail(400, 'Bad request')); } }); req.on('error', bad); });
-const view = (a, user) => ({ id: a.id, port: a.port, name: a.config.name, description: a.config.description, icon: !!A.iconFile(a.id), files: a.config.data.length ? a.files : 'none', ...A.health(a, user), ...(user.admin && { version: a.version, source: a.source, config: a.config, canGoBack: !!a.previous, everyone: !!a.everyone, update: A.newer.has(a.id) }) });
+const view = (a, user) => ({ id: a.id, port: a.port, name: a.config.name, description: a.config.description, icon: !!A.iconFile(a.id), files: a.config.data.length ? a.files : 'none', ...A.health(a, user), ...(user.admin && { version: a.version, source: a.source, config: a.config, all: A.together(a), job: A.jobFor(a.id), canGoBack: !!a.previous, everyone: !!a.everyone, update: A.newer.has(a.id) }) });
 const signedIn = u => u || (() => { throw fail(401, 'Please sign in'); })(), admin = u => signedIn(u).admin ? u : (() => { throw fail(403, 'Only an admin can do this'); })();
 const mine = (u, id) => { const a = A.app(id); if (!a || !auth.mayOpen(signedIn(u), id)) throw fail(404, 'That app does not exist'); return a; };
 const control = (u, id) => { const a = mine(u, id); if (a.files !== 'private' && !u.admin) throw fail(403, 'Everyone uses this app together, so only an admin can do this'); return a; };
@@ -66,6 +66,9 @@ const routes = {
   'POST /api/inspect': ['admin', ({ data }) => A.inspect(data.source)],
   'POST /api/install': ['admin', ({ user, data }) => ({ job: A.install(String(data.ticket), data.answers, user) })],
   'GET /api/jobs/:id': ['admin', ({ params }) => A.job(params.id)],
+  'POST /api/update': ['admin', async ({ user, data }) => { if (data.id) return { apps: await A.update([String(data.id)], user) }; const { apps, failed } = await A.lookForUpdates(); return { apps: await A.update(apps, user), failed }; }],
+  'POST /api/manage/:id/stop': ['admin', async ({ user, params }) => { await A.stopAll(params.id); note(user.name, `stopped ${A.app(params.id).config.name}`); }],
+  'POST /api/manage/:id/restart': ['admin', async ({ user, params }) => { await A.restartAll(params.id, user).catch(e => { throw e.status ? e : fail(502, e.message); }); note(user.name, `restarted ${A.app(params.id).config.name}`); }],
   'POST /api/updates': ['admin', () => A.lookForUpdates()],
   'POST /api/apps/:id/check': ['admin', ({ params }) => A.checkUpdate(params.id)],
   'POST /api/apps/:id/back': ['admin', async ({ user, params }) => { await A.goBack(params.id); note(user.name, `went back to an earlier ${A.app(params.id).config.name}`); }],

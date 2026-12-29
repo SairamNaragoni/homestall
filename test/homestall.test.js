@@ -130,6 +130,21 @@ test('health: a crashed app shows as broken, then works again', async () => {
   const boxes = box(spy.id, false).split('\n'); d('kill', ...boxes); let a; for (let i = 0; i < 20; i++) { a = await find(spy.id); if (a.state === 'broken') break; await sleep(250); } assert.equal(a.state, 'broken'); assert.match(a.error, /stopped by itself/);
   assert.equal((await call('POST', `${U}/api/apps/${spy.id}/restart`, { cookie: admin })).status, 200); a = await find(spy.id); assert.equal(a.state, 'awake'); assert.ok(!a.error); assert.equal((await call('GET', `${spy.url}/read`, { cookie: admin })).text, '?kept');
 });
+test('manage: stop, restart, update one or all; a new permission is never accepted silently', async () => {
+  const notes = (await list(admin)).find(a => a.name === 'Shared Notes').id, post = (p, body, cookie = admin) => call('POST', `${U}/api/${p}`, { body: body || {}, cookie }), kid = (await call('POST', `${U}/api/login`, { body: { email: 'kid@example.com', password: PW } })).cookie;
+  for (const p of ['update', `manage/${notes}/stop`, `manage/${notes}/restart`]) assert.equal((await post(p, {}, kid)).status, 403, p);
+  assert.equal((await post('manage/nope/stop')).status, 404); const people2 = async () => (await find(spy.id)).all;
+  await Promise.all([admin, kid].map(c => call('GET', `${spy.url}/read`, { cookie: c }))); assert.ok((await people2()).running >= 2); assert.equal((await post(`manage/${spy.id}/stop`)).status, 200); assert.equal((await people2()).running, 0); assert.equal(box(spy.id, false), '');
+  assert.equal((await post(`manage/${spy.id}/restart`)).status, 200); assert.equal((await people2()).state, 'awake'); assert.equal((await call('GET', `${spy.url}/read`, { cookie: kid })).text, '?kid');
+  assert.deepEqual((await post('update', { id: notes })).json.apps, [{ id: notes, current: true }]);
+  // Two apps get a new version; one of them suddenly wants the internet
+  await post(`apps/${notes}/settings`, { keepAwake: true }); const before = await find(notes), edit = js => d('exec', P, 'node', '-e', `const fs=require('fs');${js}`), notesFile = '/app/apps/shared-notes/homestall.json';
+  edit(`fs.appendFileSync('/app/apps/shared-notes/server.js','\\n// v2')`); const r = (await post('update')).json; assert.equal(r.apps.length, 1, JSON.stringify(r)); assert.ok(r.apps[0].job, JSON.stringify(r)); assert.equal((await post('update', { id: notes })).json.apps[0].busy, true); await finish(r.apps[0].job);
+  const now = await find(notes); assert.notEqual(now.version, before.version); assert.equal(now.config.keepAwake, true, 'the admin\u2019s own setting was lost'); assert.equal(now.update, false); assert.equal(now.job, undefined);
+  edit(`const c=JSON.parse(fs.readFileSync('${notesFile}'));c.internet=true;fs.writeFileSync('${notesFile}',JSON.stringify(c))`); assert.deepEqual((await post('update')).json.apps, [{ id: notes, review: true }]); assert.equal((await find(notes)).version, now.version); assert.equal((await find(notes)).update, true);
+  // A version that does not work is not kept
+  edit(`const c=JSON.parse(fs.readFileSync('${notesFile}'));delete c.internet;fs.writeFileSync('${notesFile}',JSON.stringify(c));fs.writeFileSync('/app/apps/shared-notes/server.js','process.exit(3)')`); const x = (await post('update', { id: notes })).json.apps[0]; await assert.rejects(finish(x.job)); const back = await find(notes); assert.equal(back.version, now.version); assert.equal(back.job.state, 'failed'); assert.equal((await call('GET', at(back.port), { cookie: admin })).status, 200);
+});
 test('everything is still there after HomeStall itself is replaced', async () => {
   d('rm', '-f', P); run(); await ready(); const r = await call('GET', `${spy.url}/read`, { cookie: admin }); assert.equal(r.text, '?kept');
 });
