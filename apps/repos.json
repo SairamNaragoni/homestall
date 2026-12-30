@@ -18,5 +18,10 @@
     "name": "Split Bills",
     "description": "Who paid, who owes whom, and the fewest payments to settle up",
     "repo": "https://github.com/SairamNaragoni/homestall-split"
+  },
+  "transcribe": {
+    "name": "Transcribe",
+    "description": "Turn voice notes, recordings and videos into text, in English and Telugu",
+    "repo": "https://github.com/SairamNaragoni/homestall-transcribe"
   }
 }
