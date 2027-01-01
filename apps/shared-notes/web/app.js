@@ -39,7 +39,7 @@ function drawList() {
   if (focused) $('notes').querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
   $('none').textContent = list.length ? '' : q ? 'Nothing found.' : trash ? 'The trash is empty.' : 'No notes yet. Start a list or a note, and everyone at home can add to it.';
   const binned = all.filter(n => n.trashed).length, link = $('trash-link');
-  $('trash-head').hidden = !trash; link.hidden = !trash && !binned; link.textContent = trash ? 'Back to all notes' : `Trash (${binned})`; link.href = trash ? '#/' : '#/trash';
+  $('trash-head').hidden = !trash; $('empty-trash').hidden = !binned; link.hidden = !trash && !binned; link.textContent = trash ? 'Back to all notes' : `Trash (${binned})`; link.href = trash ? '#/' : '#/trash';
 }
 
 function drawState(d) {
@@ -71,6 +71,7 @@ const drawTitle = () => { const n = open && net.notes.get(open); document.title 
 
 function trash() { const id = open; editor.leave(); act('trash', id, true); go('#/', true); toast('Moved to trash', 'Undo', () => { act('trash', id, false); go(`#/n/${id}`); }); }
 function remove() { const id = open, ask = $('ask'); $('ask-text').textContent = 'Delete this note for good? Nobody can bring it back.'; ask.returnValue = ''; ask.onclose = () => { if (ask.returnValue === 'yes') act('remove', id); }; ask.showModal(); }
+$('empty-trash').onclick = () => { const ids = [...net.notes.values()].filter(n => n.trashed).map(n => n.id), ask = $('ask'); $('ask-text').textContent = `Delete ${ids.length === 1 ? '1 note' : `all ${ids.length} notes`} in the trash for good, for everyone? Nobody can bring them back.`; ask.returnValue = ''; ask.onclose = () => { if (ask.returnValue === 'yes') for (const id of ids) act('remove', id); }; ask.showModal(); };
 function begin(kind) { $('search').value = ''; const d = create(doc => parts(doc).show.set(kind, true)); go(`#/n/${d.id}`, false); follow(); editor.titleBox.focus(); }
 
 $('new-list').onclick = () => begin('list'); $('new-note').onclick = () => begin('text');
