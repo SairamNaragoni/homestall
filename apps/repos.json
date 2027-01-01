@@ -9,6 +9,11 @@
     "description": "Photos, videos and files, with albums and sharing for the family",
     "repo": "https://github.com/SairamNaragoni/homestall-drive"
   },
+  "reels": {
+    "name": "Reels",
+    "description": "Make reels from your photos and clips, cut to the beat of a song",
+    "repo": "https://github.com/SairamNaragoni/homestall-reels"
+  },
   "scan-to-pdf": {
     "name": "Scan to PDF",
     "description": "Photograph paper, get a clean searchable PDF",

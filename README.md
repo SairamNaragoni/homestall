@@ -49,6 +49,7 @@ Windows and Mac keep files in Docker's own storage for now.
 
 - **[Carousel Creator](https://github.com/SairamNaragoni/homestall-carousel-creator):** Instagram carousels from your photos
 - **[Home Drive](https://github.com/SairamNaragoni/homestall-drive):** photos, videos and files, with albums and sharing
+- **[Reels](https://github.com/SairamNaragoni/homestall-reels):** reels cut to the beat of a song, from your photos and clips
 - **[Scan to PDF](https://github.com/SairamNaragoni/homestall-scan):** photograph paper, get a clean searchable PDF
 - **[Split Bills](https://github.com/SairamNaragoni/homestall-split):** who paid, and who owes whom
 - **[Transcribe](https://github.com/SairamNaragoni/homestall-transcribe):** recordings to text, in English and Telugu
